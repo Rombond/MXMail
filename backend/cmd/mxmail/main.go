@@ -124,6 +124,12 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	ssoSecret := ""
+	if os.Getenv("SSO_SECRET_FILE") != "" {
+		if ssoSecret, err = secretFile("SSO_SECRET_FILE", ""); err != nil {
+			return err
+		}
+	}
 	interval, err := time.ParseDuration(env("SYNC_INTERVAL", "5m"))
 	if err != nil {
 		return fmt.Errorf("SYNC_INTERVAL: %w", err)
@@ -160,7 +166,7 @@ func run() error {
 
 	r := chi.NewRouter()
 	r.Use(secureHeaders)
-	api.Register(r, api.Deps{Store: st, Auth: &auth.Service{Store: st, Password: password}, Boxes: boxes, Syncer: sy, MX: b.mx, Domains: domains, Usage: usage, Client: client, DNS: dnscheck.Public(env("DNS_SERVER", "1.1.1.1:53"))})
+	api.Register(r, api.Deps{Store: st, Auth: &auth.Service{Store: st, Password: password, ProxySecret: ssoSecret}, Boxes: boxes, Syncer: sy, MX: b.mx, Domains: domains, Usage: usage, Client: client, DNS: dnscheck.Public(env("DNS_SERVER", "1.1.1.1:53"))})
 	r.NotFound(web.Handler().ServeHTTP)
 
 	srv := &http.Server{Addr: env("LISTEN", ":8080"), Handler: http.NewCrossOriginProtection().Handler(r), ReadHeaderTimeout: 10 * time.Second}

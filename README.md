@@ -28,6 +28,18 @@ Open http://localhost:8085. The generated admin password is in `state/admin-pass
     prepare.sh ${ROOT_STORAGE}/mxmail < mxroute-api-key           # on the server, as root
     docker compose --env-file .env -f compose.yaml up -d          # on the server, .env from deploy/.env.example
 
+The admin password can be replaced by a single sign-on portal in front of the admin, such as Authelia. The reverse proxy must send the signed-in user in `Remote-User` and the content of `sso-secret` in `X-SSO-Secret`. Example for Caddy:
+
+    mail-admin.example.com {
+        forward_auth authelia:9091 {
+            uri /api/authz/forward-auth
+            copy_headers Remote-User
+        }
+        reverse_proxy 192.168.1.10:8086 {
+            header_up X-SSO-Secret the-content-of-sso-secret
+        }
+    }
+
 The `mxmail` container turns unhealthy after 15 minutes of failed or late syncs. Back up `${ROOT_STORAGE}/mxmail`: it holds the only copy of the mail.
 
 ## Collecting mail

@@ -29,6 +29,8 @@ var (
 type Service struct {
 	Store    *store.Store
 	Password string
+	// ProxySecret lets a reverse proxy that already signed the admin in vouch for them. Empty = off.
+	ProxySecret string
 
 	mu       sync.Mutex
 	failures int
@@ -57,6 +59,12 @@ func (s *Service) Login(ctx context.Context, password string) (string, error) {
 
 func (s *Service) Valid(ctx context.Context, token string) bool {
 	return token != "" && s.Store.HasSession(ctx, sum(token))
+}
+
+// Proxied tells if the request comes from the trusted proxy, with a signed-in user. The proxy sends the
+// secret, so reaching this server directly with a forged user header gives nothing.
+func (s *Service) Proxied(user, secret string) bool {
+	return s.ProxySecret != "" && user != "" && subtle.ConstantTimeCompare([]byte(sum(secret)), []byte(sum(s.ProxySecret))) == 1
 }
 
 func (s *Service) Logout(ctx context.Context, token string) error {

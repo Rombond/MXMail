@@ -153,7 +153,7 @@ func Register(r chi.Router, d Deps) huma.API {
 func requireSession(d Deps) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path != "/api/v1/session" {
+			if r.URL.Path != "/api/v1/session" && !d.Auth.Proxied(r.Header.Get("Remote-User"), r.Header.Get("X-SSO-Secret")) {
 				c, err := r.Cookie(auth.CookieName)
 				if err != nil || !d.Auth.Valid(r.Context(), c.Value) {
 					w.Header().Set("Content-Type", "application/problem+json")
@@ -167,7 +167,7 @@ func requireSession(d Deps) func(http.Handler) http.Handler {
 	}
 }
 
-type sessionCookie struct {
+type SessionCookie struct {
 	Session string `cookie:"mxmail_session"`
 }
 type setCookie struct {
@@ -181,9 +181,15 @@ func cookie(value string, age int, https bool) http.Cookie {
 func registerSession(api huma.API, d Deps) {
 	type session struct {
 		Authenticated bool `json:"authenticated"`
+		SSO           bool `json:"sso" doc:"Signed in by the reverse proxy"`
 	}
-	huma.Get(api, "/session", func(ctx context.Context, in *sessionCookie) (*body[session], error) {
-		return &body[session]{session{d.Auth.Valid(ctx, in.Session)}}, nil
+	huma.Get(api, "/session", func(ctx context.Context, in *struct {
+		SessionCookie
+		User   string `header:"Remote-User" hidden:"true"`
+		Secret string `header:"X-SSO-Secret" hidden:"true"`
+	}) (*body[session], error) {
+		sso := d.Auth.Proxied(in.User, in.Secret)
+		return &body[session]{session{sso || d.Auth.Valid(ctx, in.Session), sso}}, nil
 	})
 	huma.Post(api, "/session", func(ctx context.Context, in *struct {
 		Proto string `header:"X-Forwarded-Proto"`
@@ -197,7 +203,7 @@ func registerSession(api huma.API, d Deps) {
 		}
 		return &setCookie{cookie(token, int(auth.Lifetime.Seconds()), in.Proto == "https")}, nil
 	})
-	huma.Delete(api, "/session", func(ctx context.Context, in *sessionCookie) (*setCookie, error) {
+	huma.Delete(api, "/session", func(ctx context.Context, in *SessionCookie) (*setCookie, error) {
 		if err := d.Auth.Logout(ctx, in.Session); err != nil {
 			return nil, fail(err)
 		}

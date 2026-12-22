@@ -450,6 +450,8 @@ export interface components {
         };
         Session: {
             authenticated: boolean;
+            /** @description Signed in by the reverse proxy */
+            sso: boolean;
         };
         SyncRun: {
             /**

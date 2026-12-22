@@ -18,11 +18,13 @@ services:
       PUBLIC_IMAP_PORT: ${IMAP_PORT:-1993}
       PUBLIC_SMTP_PORT: ${SMTP_PORT:-1587}
       DNS_SERVER: ${DNS_SERVER:-1.1.1.1:53}
+      SSO_SECRET_FILE: /run/secrets/sso-secret
     volumes:
       - ${ROOT_STORAGE:?set it}/mxmail/db:/data
       - ${ROOT_STORAGE}/mxmail/mxroute-api-key:/run/secrets/mxroute-api-key:ro
       - ${ROOT_STORAGE}/mxmail/admin-pass:/run/secrets/admin-pass:ro
       - ${ROOT_STORAGE}/mxmail/master-pass:/run/secrets/master-pass:ro
+      - ${ROOT_STORAGE}/mxmail/sso-secret:/run/secrets/sso-secret:ro
     # Unhealthy after 15 min of failed or late syncs, so one network hiccup raises no alert.
     healthcheck:
       test: ["CMD", "mxmail", "health"]

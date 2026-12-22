@@ -70,7 +70,7 @@
 					</Menu.RadioGroup>
 				</Menu.Content>
 			</Menu.Root>
-			<Button variant="ghost" size="icon" aria-label={t('nav.logout')} onclick={logout}><LogOutIcon /></Button>
+			{#if !session.sso}<Button variant="ghost" size="icon" aria-label={t('nav.logout')} onclick={logout}><LogOutIcon /></Button>{/if}
 		</div>
 	</header>
 	<main class="px-4 py-6 md:px-6">{@render children()}</main>

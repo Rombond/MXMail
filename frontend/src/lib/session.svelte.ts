@@ -3,9 +3,13 @@ import { api, expectOk, unwrap } from '$lib/api/client';
 class Session {
 	/** undefined until the server answered */
 	authenticated = $state<boolean>();
+	/** signed in by the reverse proxy: no login or logout here */
+	sso = $state(false);
 
 	async load() {
-		this.authenticated = (await unwrap(api.GET('/session'))).authenticated;
+		const s = await unwrap(api.GET('/session'));
+		this.authenticated = s.authenticated;
+		this.sso = s.sso;
 	}
 
 	async login(password: string) {
