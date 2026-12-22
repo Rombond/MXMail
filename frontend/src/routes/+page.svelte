@@ -3,12 +3,14 @@
 	import { resolve } from '$app/paths';
 	import AlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import CheckIcon from '@lucide/svelte/icons/circle-check';
+	import RefreshIcon from '@lucide/svelte/icons/refresh-cw';
 	import XIcon from '@lucide/svelte/icons/circle-x';
 	import BarChart from '$lib/components/bar-chart.svelte';
 	import MailboxTable from '$lib/components/mailbox-table.svelte';
 	import StatTile from '$lib/components/stat-tile.svelte';
+	import { Button } from '$lib/components/ui/button';
 	import { Skeleton } from '$lib/components/ui/skeleton';
-	import { api, errorText, unwrap, type Schemas } from '$lib/api/client';
+	import { api, errorText, expectOk, unwrap, type Schemas } from '$lib/api/client';
 	import { problems } from '$lib/health';
 	import { dateTime, day, number, size, t } from '$lib/i18n/index.svelte';
 	import { toast } from '$lib/toast.svelte';
@@ -17,6 +19,7 @@
 	const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 	type Data = { list: Schemas['MailboxList']; overview: Schemas['Overview']; days: Schemas['Day'][]; runs: Schemas['SyncRun'][] };
 	let data = $state.raw<Data>();
+	let dnsIssues = $state.raw<string[]>([]);
 
 	async function load() {
 		const [list, overview, days, runs] = await Promise.all([
@@ -30,9 +33,23 @@
 
 	onMount(() => {
 		load().catch((e) => toast.error(errorText(e)));
+		// once per visit: DNS records rarely change
+		unwrap(api.GET('/dns'))
+			.then((all) => (dnsIssues = all.flatMap((d) => d.records.filter((r) => r.status === 'missing' || r.status === 'wrong').map((r) => t('health.dns', { kind: r.kind.toUpperCase(), domain: d.domain })))))
+			.catch(() => {});
 		const timer = setInterval(() => document.visibilityState === 'visible' && load().catch(() => {}), 30_000);
 		return () => clearInterval(timer);
 	});
+
+	async function syncAll() {
+		try {
+			await expectOk(api.POST('/sync'));
+			toast.success(t('dash.sync_started'));
+			setTimeout(() => load().catch(() => {}), 5000);
+		} catch (e) {
+			toast.error(errorText(e));
+		}
+	}
 
 	const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
 </script>
@@ -42,13 +59,16 @@
 {:else}
 	{const { list, overview, days, runs } = $derived(data)}
 	{const boxes = $derived(list.mailboxes)}
-	{const issues = $derived(problems(list, overview))}
+	{const issues = $derived([...problems(list, overview), ...dnsIssues])}
 	{const week = $derived(sum(days.slice(-7).map((d) => d.moved)))}
 	{const before = $derived(sum(days.slice(-14, -7).map((d) => d.moved)))}
 	{const recent = $derived(runs.filter((r) => r.moved || r.error).slice(0, 5))}
 	{const lastSync = $derived(Math.max(0, ...boxes.map((b) => b.lastSyncAt)))}
 
-	<h1 class="sr-only">{t('nav.dashboard')}</h1>
+	<div class="mb-4 flex items-center justify-between gap-3">
+		<h1 class="text-xl font-semibold">{t('nav.dashboard')}</h1>
+		<Button variant="outline" disabled={!!list.syncing || !boxes.some((b) => b.active)} onclick={syncAll}><RefreshIcon class={list.syncing ? 'animate-spin' : ''} /> {t('dash.sync_all')}</Button>
+	</div>
 	<div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
 		{#if issues.length}
 			<section class="rounded-lg border border-destructive/50 p-4 col-span-full" aria-labelledby="issues">

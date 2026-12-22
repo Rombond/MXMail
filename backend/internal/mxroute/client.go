@@ -50,6 +50,30 @@ type Quota struct {
 	Limit int64 `json:"total_limit"`
 }
 
+type MXHost struct {
+	Hostname string `json:"hostname"`
+}
+
+// DNS is what MXRoute expects a domain to publish.
+type DNS struct {
+	MX  []MXHost `json:"mx_records"`
+	SPF struct {
+		Value string `json:"value"`
+	} `json:"spf"`
+	DKIM struct {
+		Name  string `json:"name"`
+		Value string `json:"value"`
+	} `json:"dkim"`
+}
+
+func (c *Client) DNS(ctx context.Context, domain string) (d DNS, err error) {
+	if !slices.Contains(c.Domains, domain) {
+		return d, ErrForbidden
+	}
+	err = c.do(ctx, http.MethodGet, "/domains/"+url.PathEscape(domain)+"/dns", nil, &d)
+	return d, err
+}
+
 func (c *Client) do(ctx context.Context, method, path string, body, out any) error {
 	var rd io.Reader
 	if body != nil {

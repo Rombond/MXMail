@@ -12,6 +12,12 @@ services:
       MX_USERNAME: ${MX_USERNAME:?set it in .env}
       MX_DOMAINS: ${MX_DOMAINS:?set it in .env}
       SYNC_INTERVAL: ${SYNC_INTERVAL:-5m}
+      # Shown to people who set up a mail app
+      PUBLIC_HOST: ${PUBLIC_HOST:-localhost}
+      PUBLIC_IMAP_PORT: ${PUBLIC_IMAP_PORT:-1993}
+      PUBLIC_SMTP_PORT: ${PUBLIC_SMTP_PORT:-1587}
+      # Public resolver used by the DNS page
+      DNS_SERVER: ${DNS_SERVER:-1.1.1.1:53}
     volumes:
       - ./state/db:/data
       - ./state/mxroute-api-key:/run/secrets/mxroute-api-key:ro

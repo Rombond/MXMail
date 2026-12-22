@@ -56,6 +56,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/dns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List DNS */
+        get: operations["list-dns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/mailbox-imports": {
         parameters: {
             query?: never;
@@ -179,6 +196,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post sync */
+        post: operations["post-sync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sync-runs": {
         parameters: {
             query?: never;
@@ -223,11 +257,30 @@ export interface components {
             /** @description Current password at MXRoute */
             upstreamPassword: string;
         };
+        ClientSettings: {
+            host: string;
+            /**
+             * Format: int64
+             * @description SSL/TLS
+             */
+            imapPort: number;
+            /**
+             * Format: int64
+             * @description STARTTLS
+             */
+            smtpPort: number;
+        };
         Day: {
             /** Format: date */
             date: string;
             /** Format: int64 */
             moved: number;
+        };
+        DomainDNS: {
+            domain: string;
+            /** @description Set when MXRoute did not say what it expects */
+            error: string;
+            records: components["schemas"]["Record"][];
         };
         ErrorDetail: {
             /** @description Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
@@ -308,6 +361,7 @@ export interface components {
             upstreamError: string;
         };
         Overview: {
+            client: components["schemas"]["ClientSettings"];
             domains: string[];
             /** Format: int64 */
             quotaLimit: number;
@@ -330,6 +384,15 @@ export interface components {
         };
         "Post-sessionRequest": {
             password: string;
+        };
+        Record: {
+            expected: string[];
+            found: string[];
+            /** @enum {string} */
+            kind: "mx" | "spf" | "dkim" | "dmarc";
+            name: string;
+            /** @enum {string} */
+            status: "ok" | "weak" | "missing" | "wrong" | "unknown";
         };
         Session: {
             authenticated: boolean;
@@ -469,6 +532,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Day"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-dns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DomainDNS"][];
                 };
             };
             /** @description Error */
@@ -805,6 +897,33 @@ export interface operations {
             204: {
                 headers: {
                     "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "post-sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
                     [name: string]: unknown;
                 };
                 content?: never;

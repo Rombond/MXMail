@@ -55,19 +55,24 @@ func (s *Syncer) Loop(ctx context.Context) {
 		return
 	}
 	for {
-		boxes, err := s.Store.Mailboxes(ctx)
-		if err != nil {
-			slog.Error("sync: list mailboxes", "err", err)
-		}
-		for _, m := range boxes {
-			if ctx.Err() == nil && m.Active && m.Status == store.StatusReady {
-				_ = s.One(ctx, m.Address, false)
-			}
-		}
+		s.All(ctx)
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(s.Interval):
+		}
+	}
+}
+
+// All syncs every active mailbox, one after the other.
+func (s *Syncer) All(ctx context.Context) {
+	boxes, err := s.Store.Mailboxes(ctx)
+	if err != nil {
+		slog.Error("sync: list mailboxes", "err", err)
+	}
+	for _, m := range boxes {
+		if ctx.Err() == nil && m.Active && m.Status == store.StatusReady {
+			_ = s.One(ctx, m.Address, false)
 		}
 	}
 }

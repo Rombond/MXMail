@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/Rombond/MXMail/backend/internal/api"
 	"github.com/Rombond/MXMail/backend/internal/auth"
+	"github.com/Rombond/MXMail/backend/internal/dnscheck"
 	"github.com/Rombond/MXMail/backend/internal/imap"
 	"github.com/Rombond/MXMail/backend/internal/mailboxes"
 	"github.com/Rombond/MXMail/backend/internal/mxroute"
@@ -89,6 +91,13 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	client := api.ClientSettings{Host: env("PUBLIC_HOST", "localhost")}
+	if client.IMAPPort, err = strconv.Atoi(env("PUBLIC_IMAP_PORT", "993")); err != nil {
+		return fmt.Errorf("PUBLIC_IMAP_PORT: %w", err)
+	}
+	if client.SMTPPort, err = strconv.Atoi(env("PUBLIC_SMTP_PORT", "587")); err != nil {
+		return fmt.Errorf("PUBLIC_SMTP_PORT: %w", err)
+	}
 	st, err := store.Open(env("DB_PATH", "/data/mail.db"))
 	if err != nil {
 		return err
@@ -113,7 +122,7 @@ func run() error {
 
 	r := chi.NewRouter()
 	r.Use(secureHeaders)
-	api.Register(r, api.Deps{Store: st, Auth: &auth.Service{Store: st, Password: password}, Boxes: boxes, Syncer: sy, MX: mx, Domains: domains, Usage: usage})
+	api.Register(r, api.Deps{Store: st, Auth: &auth.Service{Store: st, Password: password}, Boxes: boxes, Syncer: sy, MX: mx, Domains: domains, Usage: usage, Client: client, DNS: dnscheck.Public(env("DNS_SERVER", "1.1.1.1:53"))})
 	r.NotFound(web.Handler().ServeHTTP)
 
 	srv := &http.Server{Addr: env("LISTEN", ":8080"), Handler: http.NewCrossOriginProtection().Handler(r), ReadHeaderTimeout: 10 * time.Second}

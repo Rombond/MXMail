@@ -1,13 +1,19 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import SimpleSelect from '$lib/components/ui/simple-select.svelte';
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import { api, errorText, unwrap, type Schemas } from '$lib/api/client';
-	import { dateTime, size, t } from '$lib/i18n/index.svelte';
+	import { dateTime, number, size, t } from '$lib/i18n/index.svelte';
 	import { toast } from '$lib/toast.svelte';
 
 	const MB = 1024 * 1024;
 	let runs = $state.raw<Schemas['SyncRun'][]>();
 	let overview = $state.raw<Schemas['Overview']>();
+
+	let mailbox = $state('');
+	let errorsOnly = $state(false);
+	const addresses = $derived([...new Set(runs?.map((r) => r.mailbox))].sort());
+	const shown = $derived(runs?.filter((r) => (!mailbox || r.mailbox === mailbox) && (!errorsOnly || r.error)) ?? []);
 
 	onMount(async () => {
 		try {
@@ -31,7 +37,17 @@
 	{#if !runs.length}
 		<p class="mt-6 rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">{t('sync.empty')}</p>
 	{:else}
-		<div class="mt-6 overflow-x-auto rounded-lg border">
+		<div class="mt-6 mb-3 flex flex-wrap items-center gap-4">
+			<SimpleSelect
+				label={t('sync.mailbox')}
+				value={mailbox}
+				options={[{ value: '', label: t('sync.all_boxes') }, ...addresses.map((a) => ({ value: a, label: a }))]}
+				onchange={(v) => (mailbox = v)}
+			/>
+			<label class="flex items-center gap-2 text-sm"><input type="checkbox" class="size-4" bind:checked={errorsOnly} /> {t('sync.errors_only')}</label>
+			<p class="text-sm text-muted-foreground" aria-live="polite">{t('sync.count', { count: number(shown.length) })}</p>
+		</div>
+		<div class="overflow-x-auto rounded-lg border">
 			<table class="w-full text-left text-sm">
 				<thead class="border-b text-muted-foreground">
 					<tr>
@@ -43,7 +59,7 @@
 					</tr>
 				</thead>
 				<tbody class="divide-y">
-					{#each runs as r (r.id)}
+					{#each shown as r (r.id)}
 						<tr>
 							<td class="px-4 py-2 whitespace-nowrap">{dateTime(r.startedAt)}</td>
 							<td class="px-4 py-2">{r.mailbox}</td>

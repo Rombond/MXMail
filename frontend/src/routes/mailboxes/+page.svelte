@@ -3,6 +3,7 @@
 	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import AddressField from '$lib/components/address-field.svelte';
+	import ClientSettings from '$lib/components/client-settings.svelte';
 	import FormDialog from '$lib/components/form-dialog.svelte';
 	import MailboxTable from '$lib/components/mailbox-table.svelte';
 	import PasswordField from '$lib/components/password-field.svelte';
@@ -17,7 +18,9 @@
 	type Dialog = { kind: 'create' } | { kind: 'import'; address: string } | { kind: 'edit' | 'disable' | 'delete'; box: Mailbox };
 
 	let list = $state.raw<Schemas['MailboxList']>();
-	let domains = $state.raw<string[]>([]);
+	let overview = $state.raw<Schemas['Overview']>();
+	const domains = $derived(overview?.domains ?? []);
+	let client = $state.raw<{ address: string; password?: string }>();
 	let dialog = $state.raw<Dialog>();
 
 	// form fields, reset by open()
@@ -45,7 +48,7 @@
 	onMount(() => {
 		refresh();
 		unwrap(api.GET('/overview'))
-			.then((o) => (domains = o.domains))
+			.then((o) => (overview = o))
 			.catch((e) => toast.error(errorText(e)));
 		const timer = setInterval(() => document.visibilityState === 'visible' && load().catch(() => {}), 15_000);
 		return () => clearInterval(timer);
@@ -61,6 +64,7 @@
 			refresh(); // a failed creation leaves a line with a Retry action
 		}
 		toast.success(t('box.created', { address }));
+		client = { address, password };
 	}
 
 	async function importBox(address: string) {
@@ -119,11 +123,12 @@
 							<Button {...props} variant="ghost" size="icon" aria-label={t('common.actions', { name: b.address })}><EllipsisIcon /></Button>
 						{/snippet}
 					</Menu.Trigger>
-					<Menu.Content align="end" class="w-44">
+					<Menu.Content align="end" class="w-52">
 						{#if b.status !== 'ready'}
 							<Menu.Item onSelect={() => retry(b.address)}>{t('box.retry')}</Menu.Item>
 						{:else}
 							{#if b.active}<Menu.Item onSelect={() => sync(b.address)}>{t('box.sync_now')}</Menu.Item>{/if}
+							<Menu.Item onSelect={() => (client = { address: b.address })}>{t('client.menu')}</Menu.Item>
 							<Menu.Item onSelect={() => open({ kind: 'edit', box: b })}>{t('box.edit')}</Menu.Item>
 							{#if b.active}
 								<Menu.Item onSelect={() => open({ kind: 'disable', box: b })}>{t('box.disable')}</Menu.Item>
@@ -160,6 +165,10 @@
 		<span class="text-xs text-muted-foreground">{t('box.quota_help')}</span>
 	</label>
 {/snippet}
+
+{#if client && overview}
+	<ClientSettings {...client} settings={overview.client} onclose={() => (client = undefined)} />
+{/if}
 
 {#if dialog?.kind === 'create'}
 	<FormDialog title={t('box.new')} description={t('box.create_help')} submit={t('common.create')} action={create} onclose={close}>

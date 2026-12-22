@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/Rombond/MXMail/backend/internal/auth"
+	"github.com/Rombond/MXMail/backend/internal/dnscheck"
 	"github.com/Rombond/MXMail/backend/internal/imap"
 	"github.com/Rombond/MXMail/backend/internal/mailboxes"
 	"github.com/Rombond/MXMail/backend/internal/mxroute"
@@ -30,7 +31,9 @@ type Deps struct {
 	MX      *mxroute.Client
 	Domains []string
 	// Usage reads what a local mailbox holds.
-	Usage func(ctx context.Context, address string) (imap.Usage, error)
+	Client ClientSettings
+	DNS    dnscheck.Resolver
+	Usage  func(ctx context.Context, address string) (imap.Usage, error)
 }
 
 type Mailbox struct {
@@ -65,11 +68,25 @@ type AliasList struct {
 	UpstreamError string   `json:"upstreamError"`
 }
 
+// ClientSettings is what a mail app needs to connect.
+type ClientSettings struct {
+	Host     string `json:"host"`
+	IMAPPort int    `json:"imapPort" doc:"SSL/TLS"`
+	SMTPPort int    `json:"smtpPort" doc:"STARTTLS"`
+}
+
+type DomainDNS struct {
+	Domain  string            `json:"domain"`
+	Records []dnscheck.Record `json:"records"`
+	Error   string            `json:"error" doc:"Set when MXRoute did not say what it expects"`
+}
+
 type Overview struct {
-	Domains      []string `json:"domains"`
-	SyncInterval int      `json:"syncInterval" doc:"Seconds, 0 = manual only"`
-	QuotaUsed    int64    `json:"quotaUsed" doc:"Bytes used by the whole MXRoute account"`
-	QuotaLimit   int64    `json:"quotaLimit"`
+	Client       ClientSettings `json:"client"`
+	Domains      []string       `json:"domains"`
+	SyncInterval int            `json:"syncInterval" doc:"Seconds, 0 = manual only"`
+	QuotaUsed    int64          `json:"quotaUsed" doc:"Bytes used by the whole MXRoute account"`
+	QuotaLimit   int64          `json:"quotaLimit"`
 }
 
 type Day struct {
@@ -320,11 +337,32 @@ func registerAliases(api huma.API, d Deps) {
 
 func registerSync(api huma.API, d Deps) {
 	huma.Get(api, "/overview", func(ctx context.Context, _ *struct{}) (*body[Overview], error) {
-		o := Overview{Domains: d.Domains, SyncInterval: int(d.Syncer.Interval / time.Second)}
+		o := Overview{Client: d.Client, Domains: d.Domains, SyncInterval: int(d.Syncer.Interval / time.Second)}
 		if q, err := d.MX.Quota(ctx); err == nil {
 			o.QuotaUsed, o.QuotaLimit = q.Used, q.Limit
 		}
 		return &body[Overview]{o}, nil
+	})
+	huma.Get(api, "/dns", func(ctx context.Context, _ *struct{}) (*body[[]DomainDNS], error) {
+		out := make([]DomainDNS, len(d.Domains))
+		var wg sync.WaitGroup
+		for i, domain := range d.Domains {
+			wg.Go(func() {
+				out[i] = DomainDNS{Domain: domain, Records: []dnscheck.Record{}}
+				want, err := d.MX.DNS(ctx, domain)
+				if err != nil {
+					out[i].Error = err.Error()
+					return
+				}
+				out[i].Records = dnscheck.Check(ctx, d.DNS, domain, want)
+			})
+		}
+		wg.Wait()
+		return &body[[]DomainDNS]{out}, nil
+	})
+	huma.Post(api, "/sync", func(ctx context.Context, _ *struct{}) (*struct{}, error) {
+		go d.Syncer.All(context.WithoutCancel(ctx))
+		return nil, nil
 	})
 	huma.Get(api, "/daily", func(ctx context.Context, in *struct {
 		TZ string `query:"tz" doc:"IANA time zone of the browser"`
@@ -351,7 +389,7 @@ func registerSync(api huma.API, d Deps) {
 		return &body[[]Day]{out}, nil
 	})
 	huma.Get(api, "/sync-runs", func(ctx context.Context, _ *struct{}) (*body[[]store.SyncRun], error) {
-		runs, err := d.Store.SyncRuns(ctx, 100)
+		runs, err := d.Store.SyncRuns(ctx, 500)
 		if err != nil {
 			return nil, fail(err)
 		}
