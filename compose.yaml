@@ -1,0 +1,39 @@
+name: mxmail
+services:
+  dovecot:
+    build: ./dovecot
+    restart: "no"
+    ports: ["127.0.0.1:1993:993"]
+    volumes:
+      - vmail:/srv/vmail
+      - ./state/db:/data:ro
+      - ./state/tls:/tls:ro
+      - ./state/master-users:/etc/dovecot/master-users:ro
+  postfix:
+    build: ./postfix
+    restart: "no"
+    depends_on: [dovecot]
+    ports: ["127.0.0.1:1587:587"]
+    environment:
+      MX_HOST: ${MX_HOST:?set it in .env}
+    volumes:
+      - ./state/db:/data:ro
+      - ./state/tls:/tls:ro
+      - spool:/var/spool/postfix
+  # One-shot: docker compose run --rm sync
+  sync:
+    image: gilleslamiral/imapsync
+    profiles: [sync]
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    depends_on: [dovecot]
+    environment:
+      MX_HOST: ${MX_HOST:?set it in .env}
+      ADDRESS: ${TEST_ADDRESS:?set it in .env}
+    volumes:
+      - ./state/upstream-pass:/run/upstream-pass:ro
+      - ./state/master-pass:/run/master-pass:ro
+      - ./scripts/sync.sh:/sync.sh:ro
+    entrypoint: ["/bin/sh", "/sync.sh"]
+volumes:
+  vmail:
+  spool:

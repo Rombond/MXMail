@@ -1,0 +1,24 @@
+compatibility_level = 3.10
+maillog_file = /dev/stdout
+myhostname = mxmail.localdomain
+inet_protocols = ipv4
+# Submission only: nothing is delivered here, mail to our own domain also goes through MXRoute.
+mydestination =
+local_recipient_maps =
+local_transport = error:no local delivery
+mynetworks = 127.0.0.0/8
+message_size_limit = 52428800
+
+# relayhost is set from MX_HOST when the container starts
+smtp_tls_security_level = secure
+smtp_tls_CAfile = /etc/ssl/certs/ca-certificates.crt
+smtp_sasl_auth_enable = yes
+smtp_sasl_security_options = noanonymous
+smtp_sender_dependent_authentication = yes
+smtp_sasl_password_maps = sqlite:/etc/postfix/relay_password.cf
+
+smtpd_tls_cert_file = /tls/cert.pem
+smtpd_tls_key_file = /tls/key.pem
+smtpd_sasl_type = dovecot
+smtpd_sasl_path = inet:dovecot:12345
+smtpd_sender_login_maps = sqlite:/etc/postfix/sender_login.cf
