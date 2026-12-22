@@ -1,0 +1,296 @@
+// Package api holds the HTTP handlers. They stay thin: the logic lives in the service packages.
+package api
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humachi"
+	"github.com/go-chi/chi/v5"
+
+	"github.com/Rombond/MXMail/backend/internal/auth"
+	"github.com/Rombond/MXMail/backend/internal/mailboxes"
+	"github.com/Rombond/MXMail/backend/internal/mxroute"
+	"github.com/Rombond/MXMail/backend/internal/store"
+	"github.com/Rombond/MXMail/backend/internal/syncer"
+)
+
+type Deps struct {
+	Store   *store.Store
+	Auth    *auth.Service
+	Boxes   *mailboxes.Service
+	Syncer  *syncer.Syncer
+	MX      *mxroute.Client
+	Domains []string
+}
+
+type Mailbox struct {
+	Address       string   `json:"address"`
+	Active        bool     `json:"active"`
+	Status        string   `json:"status" enum:"creating,ready,error"`
+	Error         string   `json:"error"`
+	QuotaMB       int      `json:"quotaMb" doc:"Quota at MXRoute, 0 = unlimited"`
+	UsageMB       *float64 `json:"usageMb,omitempty" doc:"Used at MXRoute; missing when MXRoute did not answer"`
+	CreatedAt     int64    `json:"createdAt"`
+	LastSyncAt    int64    `json:"lastSyncAt"`
+	LastSyncError string   `json:"lastSyncError"`
+}
+
+type MailboxList struct {
+	Mailboxes     []Mailbox `json:"mailboxes"`
+	Unmanaged     []string  `json:"unmanaged" doc:"Mailboxes that exist only at MXRoute"`
+	UpstreamError string    `json:"upstreamError"`
+	Syncing       string    `json:"syncing" doc:"Mailbox being synced, or empty"`
+}
+
+type Alias struct {
+	Address string `json:"address"`
+	Mailbox string `json:"mailbox"`
+}
+
+type AliasList struct {
+	Aliases       []Alias  `json:"aliases"`
+	Unmanaged     []string `json:"unmanaged" doc:"Forwarders that exist only at MXRoute"`
+	UpstreamError string   `json:"upstreamError"`
+}
+
+type Overview struct {
+	Domains      []string `json:"domains"`
+	SyncInterval int      `json:"syncInterval" doc:"Seconds, 0 = manual only"`
+	QuotaUsed    int64    `json:"quotaUsed" doc:"Bytes used by the whole MXRoute account"`
+	QuotaLimit   int64    `json:"quotaLimit"`
+}
+
+type body[T any] struct{ Body T }
+type AddressPath struct {
+	Address string `path:"address" maxLength:"320"`
+}
+
+func init() { huma.DefaultArrayNullable = false }
+
+// fail turns a service error into an HTTP error with a code the web app can translate.
+func fail(err error) error {
+	coded := func(status int, code, msg string) error {
+		return huma.NewError(status, msg, &huma.ErrorDetail{Location: "code", Value: code})
+	}
+	var e *mailboxes.Error
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &e):
+		if e == mailboxes.ErrInvalidAddress || e == mailboxes.ErrWeakPassword {
+			return coded(http.StatusUnprocessableEntity, e.Code, e.Message)
+		}
+		return coded(http.StatusConflict, e.Code, e.Message)
+	case errors.Is(err, store.ErrNotFound):
+		return coded(http.StatusNotFound, "not_found", "Not found")
+	case errors.Is(err, auth.ErrPassword):
+		return coded(http.StatusUnauthorized, "wrong_password", "Wrong password")
+	case errors.Is(err, auth.ErrLocked):
+		return coded(http.StatusTooManyRequests, "locked", "Too many attempts, wait a minute")
+	}
+	slog.Error("request failed", "err", err)
+	return coded(http.StatusBadGateway, "upstream", err.Error())
+}
+
+func Register(r chi.Router, d Deps) huma.API {
+	cfg := huma.DefaultConfig("MXMail", "0.1.0")
+	cfg.Servers = []*huma.Server{{URL: "/api/v1"}}
+	cfg.CreateHooks = nil
+	cfg.DocsPath = ""
+	var api huma.API
+	r.Route("/api/v1", func(r chi.Router) {
+		r.Use(requireSession(d))
+		api = humachi.New(r, cfg)
+		registerSession(api, d)
+		registerMailboxes(api, d)
+		registerAliases(api, d)
+		registerSync(api, d)
+	})
+	return api
+}
+
+// requireSession guards everything except the session endpoint itself.
+func requireSession(d Deps) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/v1/session" {
+				c, err := r.Cookie(auth.CookieName)
+				if err != nil || !d.Auth.Valid(r.Context(), c.Value) {
+					w.Header().Set("Content-Type", "application/problem+json")
+					w.WriteHeader(http.StatusUnauthorized)
+					_, _ = w.Write([]byte(`{"status":401,"title":"Unauthorized"}`))
+					return
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+type sessionCookie struct {
+	Session string `cookie:"mxmail_session"`
+}
+type setCookie struct {
+	SetCookie http.Cookie `header:"Set-Cookie"`
+}
+
+func cookie(value string, age int, https bool) http.Cookie {
+	return http.Cookie{Name: auth.CookieName, Value: value, Path: "/", MaxAge: age, HttpOnly: true, Secure: https, SameSite: http.SameSiteStrictMode}
+}
+
+func registerSession(api huma.API, d Deps) {
+	type session struct {
+		Authenticated bool `json:"authenticated"`
+	}
+	huma.Get(api, "/session", func(ctx context.Context, in *sessionCookie) (*body[session], error) {
+		return &body[session]{session{d.Auth.Valid(ctx, in.Session)}}, nil
+	})
+	huma.Post(api, "/session", func(ctx context.Context, in *struct {
+		Proto string `header:"X-Forwarded-Proto"`
+		Body  struct {
+			Password string `json:"password" maxLength:"200"`
+		}
+	}) (*setCookie, error) {
+		token, err := d.Auth.Login(ctx, in.Body.Password)
+		if err != nil {
+			return nil, fail(err)
+		}
+		return &setCookie{cookie(token, int(auth.Lifetime.Seconds()), in.Proto == "https")}, nil
+	})
+	huma.Delete(api, "/session", func(ctx context.Context, in *sessionCookie) (*setCookie, error) {
+		if err := d.Auth.Logout(ctx, in.Session); err != nil {
+			return nil, fail(err)
+		}
+		return &setCookie{cookie("", -1, false)}, nil
+	})
+}
+
+func registerMailboxes(api huma.API, d Deps) {
+	huma.Get(api, "/mailboxes", func(ctx context.Context, _ *struct{}) (*body[MailboxList], error) {
+		local, err := d.Store.Mailboxes(ctx)
+		if err != nil {
+			return nil, fail(err)
+		}
+		out := MailboxList{Mailboxes: []Mailbox{}, Unmanaged: []string{}, Syncing: d.Syncer.Current()}
+		// The local list stays usable when MXRoute is down.
+		accounts, err := d.MX.Accounts(ctx)
+		if err != nil {
+			out.UpstreamError = err.Error()
+		}
+		usage := map[string]mxroute.Account{}
+		for _, a := range accounts {
+			usage[a.Email] = a
+		}
+		for _, m := range local {
+			b := Mailbox{Address: m.Address, Active: m.Active, Status: m.Status, Error: m.Error, QuotaMB: m.QuotaMB, CreatedAt: m.CreatedAt, LastSyncAt: m.LastSyncAt, LastSyncError: m.LastSyncError}
+			if a, ok := usage[m.Address]; ok {
+				b.UsageMB, b.QuotaMB = &a.UsageMB, a.QuotaMB
+				delete(usage, m.Address)
+			}
+			out.Mailboxes = append(out.Mailboxes, b)
+		}
+		for _, a := range accounts {
+			if _, ok := usage[a.Email]; ok {
+				out.Unmanaged = append(out.Unmanaged, a.Email)
+			}
+		}
+		return &body[MailboxList]{out}, nil
+	})
+	huma.Post(api, "/mailboxes", func(ctx context.Context, in *body[struct {
+		Address  string `json:"address" maxLength:"320"`
+		Password string `json:"password"`
+		QuotaMB  int    `json:"quotaMb" minimum:"0" maximum:"999999"`
+	}]) (*struct{}, error) {
+		return nil, fail(d.Boxes.Create(ctx, in.Body.Address, in.Body.Password, in.Body.QuotaMB))
+	})
+	huma.Post(api, "/mailbox-imports", func(ctx context.Context, in *body[struct {
+		Address          string `json:"address" maxLength:"320"`
+		UpstreamPassword string `json:"upstreamPassword" minLength:"1" doc:"Current password at MXRoute"`
+		Password         string `json:"password" doc:"Password for the local mailbox"`
+	}]) (*struct{}, error) {
+		return nil, fail(d.Boxes.Import(ctx, in.Body.Address, in.Body.UpstreamPassword, in.Body.Password))
+	})
+	huma.Patch(api, "/mailboxes/{address}", func(ctx context.Context, in *struct {
+		AddressPath
+		Body struct {
+			Password *string `json:"password,omitempty"`
+			QuotaMB  *int    `json:"quotaMb,omitempty" minimum:"0" maximum:"999999"`
+			Active   *bool   `json:"active,omitempty"`
+		}
+	}) (*struct{}, error) {
+		return nil, fail(d.Boxes.Update(ctx, in.Address, mailboxes.Changes{Password: in.Body.Password, QuotaMB: in.Body.QuotaMB, Active: in.Body.Active}))
+	})
+	huma.Delete(api, "/mailboxes/{address}", func(ctx context.Context, in *struct {
+		AddressPath
+		Upstream bool `query:"upstream" doc:"Also delete the mailbox at MXRoute"`
+	}) (*struct{}, error) {
+		return nil, fail(d.Boxes.Delete(ctx, in.Address, in.Upstream))
+	})
+	huma.Post(api, "/mailboxes/{address}/retry", func(ctx context.Context, in *AddressPath) (*struct{}, error) {
+		return nil, fail(d.Boxes.Retry(ctx, in.Address))
+	})
+	huma.Post(api, "/mailboxes/{address}/sync", func(ctx context.Context, in *AddressPath) (*struct{}, error) {
+		m, err := d.Store.Mailbox(ctx, in.Address)
+		if err != nil {
+			return nil, fail(err)
+		}
+		if !m.Active || m.Status != store.StatusReady {
+			return nil, fail(mailboxes.ErrNotReady)
+		}
+		go func() { _ = d.Syncer.One(context.WithoutCancel(ctx), in.Address, true) }()
+		return nil, nil
+	})
+}
+
+func registerAliases(api huma.API, d Deps) {
+	huma.Get(api, "/aliases", func(ctx context.Context, _ *struct{}) (*body[AliasList], error) {
+		local, err := d.Store.Aliases(ctx)
+		if err != nil {
+			return nil, fail(err)
+		}
+		out := AliasList{Aliases: []Alias{}, Unmanaged: []string{}}
+		known := map[string]bool{}
+		for _, a := range local {
+			known[a.Address] = true
+			out.Aliases = append(out.Aliases, Alias{a.Address, a.Mailbox})
+		}
+		fwd, err := d.MX.Forwarders(ctx)
+		if err != nil {
+			out.UpstreamError = err.Error()
+		}
+		for _, f := range fwd {
+			if !known[f.Email] {
+				out.Unmanaged = append(out.Unmanaged, f.Email)
+			}
+		}
+		return &body[AliasList]{out}, nil
+	})
+	huma.Post(api, "/aliases", func(ctx context.Context, in *body[Alias]) (*struct{}, error) {
+		return nil, fail(d.Boxes.CreateAlias(ctx, in.Body.Address, in.Body.Mailbox))
+	})
+	huma.Delete(api, "/aliases/{address}", func(ctx context.Context, in *AddressPath) (*struct{}, error) {
+		return nil, fail(d.Boxes.DeleteAlias(ctx, in.Address))
+	})
+}
+
+func registerSync(api huma.API, d Deps) {
+	huma.Get(api, "/overview", func(ctx context.Context, _ *struct{}) (*body[Overview], error) {
+		o := Overview{Domains: d.Domains, SyncInterval: int(d.Syncer.Interval / time.Second)}
+		if q, err := d.MX.Quota(ctx); err == nil {
+			o.QuotaUsed, o.QuotaLimit = q.Used, q.Limit
+		}
+		return &body[Overview]{o}, nil
+	})
+	huma.Get(api, "/sync-runs", func(ctx context.Context, _ *struct{}) (*body[[]store.SyncRun], error) {
+		runs, err := d.Store.SyncRuns(ctx, 100)
+		if err != nil {
+			return nil, fail(err)
+		}
+		return &body[[]store.SyncRun]{runs}, nil
+	})
+}

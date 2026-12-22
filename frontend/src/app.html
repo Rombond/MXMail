@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<link rel="icon" href="%sveltekit.assets%/icon.svg" type="image/svg+xml" />
+		<meta name="color-scheme" content="dark light" />
+		<title>MXMail</title>
+		<script>
+			// apply the saved theme before first paint (no flash)
+			(function () {
+				var t = 'system';
+				try {
+					t = localStorage.getItem('mxmail-theme') || 'system';
+				} catch (e) {}
+				var dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+				document.documentElement.classList.toggle('dark', dark);
+			})();
+		</script>
+		%sveltekit.head%
+	</head>
+	<body>
+		<div style="display: contents">%sveltekit.body%</div>
+	</body>
+</html>

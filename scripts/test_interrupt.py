@@ -2,7 +2,9 @@
 import os, subprocess, time
 from collections import Counter
 from common import *
-N, C = 12, "mxmail-sync-kill"
+N = 12
+Admin().ensure_test_mailbox()
+subprocess.run(["docker", "compose", "stop", "mxmail"], cwd=ROOT, capture_output=True, check=True)
 u = imap_up(); want = {}
 for i in range(N):
     box = "INBOX.spam" if i % 4 == 3 else "INBOX"
@@ -15,19 +17,21 @@ def state():
     up = Counter(x for b in ("INBOX", "INBOX.spam", "Junk") for x in ids(u, b) if x in want)
     lo = Counter((x, b) for b in ("INBOX", "Junk") for x in ids(m, b) if x in want)
     u.logout(); m.logout(); return up, lo
-run = ["docker", "compose", "run", "--rm", "-T"]
-p = subprocess.Popen(run + ["--name", C, "sync", "--maxbytespersecond", "150000"], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-copied = 0
-for line in p.stdout:
-    copied += " copied to " in line
-    if copied == 4: subprocess.run(["docker", "kill", C], capture_output=True); break
-p.stdout.read(); p.wait()
+docker = lambda *a: subprocess.run(["docker", "compose", *a], cwd=ROOT, capture_output=True, check=True)
+docker("start", "mxmail")  # its first sync starts at once
+m = imap_local(); end = time.time() + 60; n = 0
+while n < 3 and time.time() < end:
+    n = 0
+    for b in ("INBOX", "Junk"):
+        n += sum(x in want for x in ids(m, b))
+m.logout(); docker("kill", "mxmail")
 up, lo = state()
-print(f"after kill: {sum(up.values())} at MXRoute, {sum(lo.values())} local, exit {p.returncode}")
+print(f"after kill: {sum(up.values())} at MXRoute, {sum(lo.values())} local")
 print("PASS" if 0 < sum(lo.values()) < N else "FAIL", "kill happened mid-run")
 print("PASS" if set(up) | {x for x, _ in lo} == set(want) else "FAIL", "no message lost after kill")
-r = subprocess.run(run + ["sync"], cwd=ROOT, capture_output=True, text=True)
-up, lo = state()
-print("PASS" if r.returncode == 0 else "FAIL", "second sync exit", r.returncode)
+docker("start", "mxmail"); end = time.time() + 60
+while time.time() < end:
+    time.sleep(3); up, lo = state()
+    if not up: break
 print("PASS" if lo == Counter(want.items()) else "FAIL", "each message local exactly once, right folder")
 print("PASS" if not up else "FAIL", "MXRoute emptied")

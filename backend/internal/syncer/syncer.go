@@ -1,0 +1,152 @@
+// Package syncer moves mail from MXRoute to Dovecot with imapsync. A message is deleted at
+// MXRoute only once imapsync has stored it (or found it already stored) on our side.
+package syncer
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/exec"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/Rombond/MXMail/backend/internal/store"
+)
+
+const runTimeout = 30 * time.Minute
+
+var ErrDisabled = errors.New("mailbox is disabled or not ready")
+
+// Mover moves everything from one MXRoute mailbox and returns how many messages it moved.
+type Mover func(ctx context.Context, address, upstreamPassword string) (int, error)
+
+type Syncer struct {
+	Store    *store.Store
+	Move     Mover
+	Interval time.Duration // 0 = manual only
+
+	run     sync.Mutex // one sync at a time
+	mu      sync.Mutex
+	current string
+}
+
+// Current is the mailbox being synced, or "".
+func (s *Syncer) Current() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.current
+}
+
+func (s *Syncer) setCurrent(a string) {
+	s.mu.Lock()
+	s.current = a
+	s.mu.Unlock()
+}
+
+// Loop syncs every active mailbox at each interval until ctx ends.
+func (s *Syncer) Loop(ctx context.Context) {
+	if s.Interval <= 0 {
+		return
+	}
+	for {
+		boxes, err := s.Store.Mailboxes(ctx)
+		if err != nil {
+			slog.Error("sync: list mailboxes", "err", err)
+		}
+		for _, m := range boxes {
+			if ctx.Err() == nil && m.Active && m.Status == store.StatusReady {
+				_ = s.One(ctx, m.Address, false)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(s.Interval):
+		}
+	}
+}
+
+// One syncs a mailbox now. Quiet scheduled runs are left out of the history.
+func (s *Syncer) One(ctx context.Context, address string, manual bool) error {
+	s.run.Lock()
+	defer s.run.Unlock()
+	m, err := s.Store.Mailbox(ctx, address) // read again: it may have changed while waiting
+	if err != nil {
+		return err
+	}
+	if !m.Active || m.Status != store.StatusReady {
+		return ErrDisabled
+	}
+	s.setCurrent(address)
+	defer s.setCurrent("")
+	start := time.Now()
+	runCtx, cancel := context.WithTimeout(ctx, runTimeout)
+	defer cancel()
+	moved, err := s.Move(runCtx, m.Address, m.UpstreamPassword)
+	r := store.SyncRun{Mailbox: address, StartedAt: start.Unix(), Duration: int64(time.Since(start).Seconds()), Moved: moved}
+	if err != nil {
+		r.Error = err.Error()
+		slog.Error("sync failed", "mailbox", address, "err", err)
+	}
+	if e := s.Store.RecordSync(context.WithoutCancel(ctx), r, manual || moved > 0 || err != nil); e != nil {
+		slog.Error("sync: record", "err", e)
+	}
+	return err
+}
+
+// Imapsync returns a Mover running the imapsync command. masterFile holds the password of the
+// Dovecot master user "sync".
+func Imapsync(upstream, dovecot, masterFile string) Mover {
+	return func(ctx context.Context, address, password string) (int, error) {
+		dir, err := os.MkdirTemp("", "sync-")
+		if err != nil {
+			return 0, err
+		}
+		defer os.RemoveAll(dir)
+		pass := dir + "/upstream" // never on the command line, where `ps` would show it
+		if err := os.WriteFile(pass, []byte(password+"\n"), 0o600); err != nil {
+			return 0, err
+		}
+		cmd := exec.CommandContext(ctx, "imapsync",
+			"--host1", upstream, "--port1", "993", "--ssl1", "--user1", address, "--passfile1", pass,
+			"--sslargs1", "SSL_verify_mode=1", "--sslargs1", "SSL_verifycn_name="+upstream, "--sslargs1", "SSL_verifycn_scheme=imap",
+			"--host2", dovecot, "--port2", "993", "--ssl2", "--user2", address+"*sync", "--passfile2", masterFile,
+			"--automap", "--f1f2", "INBOX.spam=Junk", "--subscribeall",
+			"--delete1", "--noreleasecheck", "--nolog", "--tmpdir", dir, "--nofoldersizes", "--nofoldersizesatend")
+		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+		cmd.WaitDelay = 10 * time.Second
+		out, err := cmd.CombinedOutput()
+		moved, detail := parse(string(out))
+		if err != nil {
+			if detail == "" {
+				detail = err.Error()
+			}
+			return moved, fmt.Errorf("imapsync: %s", detail)
+		}
+		return moved, nil
+	}
+}
+
+var (
+	transferred = regexp.MustCompile(`(?m)^Messages transferred\s*:\s*(\d+)`)
+	errLine     = regexp.MustCompile(`(?m)^Err \d+/\d+: (.+)$`)
+)
+
+func parse(out string) (moved int, detail string) {
+	if m := transferred.FindStringSubmatch(out); m != nil {
+		moved, _ = strconv.Atoi(m[1])
+	}
+	if m := errLine.FindStringSubmatch(out); m != nil {
+		detail = strings.TrimSpace(m[1])
+		if r := []rune(detail); len(r) > 300 {
+			detail = string(r[:300]) + "…"
+		}
+	}
+	return moved, detail
+}
