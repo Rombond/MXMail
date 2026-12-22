@@ -1,12 +1,40 @@
 # MXMail
 
-Light self-hosted mail stack for people whose mail goes through MXRoute. MXRoute receives and sends; mail is stored at home and removed from MXRoute once it is safely on disk.
+Light self-hosted mail stack for people whose mail goes through MXRoute. MXRoute receives and sends; your mail is stored at home and removed from MXRoute once it is safely on disk.
 
-Early prototype, not ready for real mailboxes. Unofficial project, not affiliated with MXRoute.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/dashboard-dark.png">
+  <img alt="MXMail home page: mailbox totals, messages collected per day, recent syncs and the list of mailboxes" src="docs/dashboard.png">
+</picture>
 
-- **Dovecot**: IMAP and storage
-- **Postfix**: authenticated submission, relayed through MXRoute
-- **MXMail**: admin web app (Go, Svelte 5, shadcn-svelte, SQLite). It creates each address locally and at MXRoute, and runs imapsync to move mail
+Unofficial project, not affiliated with MXRoute. Young project: try it with a test mailbox first, and keep backups.
+
+## How it works
+
+```mermaid
+flowchart TB
+    subgraph receive["Receiving"]
+        direction LR
+        from(["Sender"]) --> mxin["<b>MXRoute</b><br/>receives the mail"]
+        mxin ==>|"moved within seconds,<br/>then deleted at MXRoute"| dovecot[("<b>Dovecot</b><br/>stores it on your server")]
+        dovecot -->|IMAP| read["Your mail apps"]
+    end
+    subgraph send["Sending"]
+        direction LR
+        write["Your mail apps"] -->|SMTP| postfix["<b>Postfix</b><br/>on your server"]
+        postfix --> mxout["<b>MXRoute</b><br/>delivers the mail"]
+        mxout --> to(["Recipient"])
+    end
+    receive ~~~ send
+```
+
+Three containers run on your server:
+
+- **MXMail**: web admin (Go, Svelte 5, SQLite). It creates each address on your server and at MXRoute, and runs imapsync to move the mail
+- **Dovecot**: stores the mail and serves it to your apps (IMAP)
+- **Postfix**: takes the mail your apps send and passes it to MXRoute
+
+Your server never receives mail straight from the internet. If it is down, new mail waits at MXRoute, within the mailbox quota.
 
 ## Try it
 
