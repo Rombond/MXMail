@@ -1,0 +1,57 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Check the [README](https://github.com/Rombond/MXMail#readme) and existing issues first.
+        Security problems: use a [private advisory](https://github.com/Rombond/MXMail/security/advisories/new) instead.
+        Remove passwords, keys, mail addresses and domains you do not want public from everything you paste.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, what happened instead. Say so first if mail was lost.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: MXMail version
+      description: The image tag, or the commit if you build the images yourself.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where does it happen?
+      multiple: true
+      options:
+        - Admin web app
+        - Collecting mail from MXRoute (sync)
+        - Reading mail (IMAP, Dovecot)
+        - Sending mail (Postfix)
+        - Migration from Mailcow
+        - Installation
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Mail app and device, reverse proxy, server system.
+      placeholder: "Apple Mail on iOS 26, Caddy, Debian 13"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant lines from `docker compose logs`. Remove passwords and addresses.
+      render: text

@@ -1,0 +1,32 @@
+# Monthly. GitHub Actions are pinned by commit SHA and base images by digest: these updates are the only way
+# they move.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    target-branch: develop
+    groups:
+      actions: { patterns: ['*'] }
+  - package-ecosystem: docker
+    directories: [/, /dovecot, /postfix]
+    schedule: { interval: monthly }
+    target-branch: develop
+    groups:
+      debian: { patterns: ['debian'] }
+  - package-ecosystem: gomod
+    directory: /backend
+    schedule: { interval: monthly }
+    target-branch: develop
+    groups:
+      go: { patterns: ['*'], update-types: [minor, patch] }
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule: { interval: monthly }
+    target-branch: develop
+    groups:
+      npm: { patterns: ['*'], update-types: [minor, patch] }
+    # Major versions (TypeScript, SvelteKit adapters, Tailwind...) are upgraded by hand.
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
