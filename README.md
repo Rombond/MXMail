@@ -131,3 +131,7 @@ Release images are signed. To check one:
 - An MXRoute key can reach every domain of the account. The app only touches the domains in `MX_DOMAINS`.
 - Deleting a mailbox keeps its mail files on disk. Creating the same address again gives access to them.
 - The home server holds the only copy of the mail: back up the `vmail` volume and `state/`.
+
+## License
+
+[MIT](LICENSE). The images also contain Dovecot, Postfix and imapsync, which keep their own licenses.
