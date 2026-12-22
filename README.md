@@ -74,6 +74,29 @@ End-to-end tests use real MXRoute mailboxes. They need `TEST_ADDRESS` in `.env`,
     python3 scripts/test_migration.py     # instant sync, app passwords, pause, Mailcow import and copy
     python3 scripts/test_interrupt.py     # kills a sync midway, checks nothing is lost
 
+## Branches and releases
+
+Work goes to `develop` through pull requests; `master` holds the releases. CI runs on every pull request.
+
+| Image | Content |
+|---|---|
+| `ghcr.io/rombond/mxmail` | admin and sync |
+| `ghcr.io/rombond/mxmail-dovecot` | Dovecot |
+| `ghcr.io/rombond/mxmail-postfix` | Postfix |
+
+Tags: `:develop` after each push to `develop`, `:X.Y.Z`, `:X.Y` and `:latest` for releases. The images are amd64 only, because the imapsync image they build on is.
+
+To release: open a pull request from `develop` to `master`, merge it with a merge commit, then tag `master`:
+
+    git switch master && git pull
+    git tag vX.Y.Z && git push origin vX.Y.Z
+
+Release images are signed. To check one:
+
+    cosign verify ghcr.io/rombond/mxmail:X.Y.Z \
+      --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+      --certificate-identity-regexp '^https://github.com/Rombond/MXMail/\.github/workflows/release\.yml@refs/tags/v'
+
 ## Known limits
 
 - MXRoute mailbox passwords are stored in clear in the SQLite database, because Postfix and imapsync need them.

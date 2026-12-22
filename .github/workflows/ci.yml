@@ -1,0 +1,127 @@
+name: CI
+
+on:
+  push:
+    branches: [master, develop]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request or to develop cancels the run in progress, so :develop is always the newest
+# commit. Other runs get a group of their own.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || (github.ref == 'refs/heads/develop' && 'develop') || github.run_id }}
+  cancel-in-progress: true
+
+# No path filter here: these jobs are required on master, and a required check that never runs blocks a PR.
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+      - run: go vet ./...
+      - run: go test -race ./...
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+
+  generated-api-is-current:
+    # openapi.json and schema.d.ts are generated from the backend; fail if they drifted.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - run: make generate
+      - run: git diff --exit-code -- frontend/src/lib/api
+
+  config:
+    # The example .env files must be enough for the compose files.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker compose --env-file .env.example config --quiet
+      - run: docker compose --env-file deploy/.env.example -f deploy/compose.yaml config --quiet
+      - run: shellcheck scripts/*.sh deploy/*.sh
+
+  images:
+    # Builds the three images and checks each one can read its configuration. Pushes nothing.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker build -t mxmail:ci-test .
+      - run: docker build -t mxmail-dovecot:ci-test dovecot
+      - run: docker build -t mxmail-postfix:ci-test postfix
+      - name: The admin binary runs
+        run: docker run --rm mxmail:ci-test mxmail openapi > /dev/null
+      - name: Dovecot configuration
+        run: docker run --rm mxmail-dovecot:ci-test doveconf -n > /dev/null
+      - name: Postfix configuration
+        # Postfix only warns about unknown settings and exits 0, so a warning is a failure here.
+        run: |
+          out=$(docker run --rm mxmail-postfix:ci-test sh -c 'postfix check && postconf -n && postconf -M' 2>&1) || { echo "$out"; exit 1; }
+          if grep -E '(warning|error|fatal): ' <<<"$out"; then exit 1; fi
+
+  publish-develop:
+    # Each push to develop that passes everything above publishes :develop (unsigned). Releases: release.yml.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    needs: [backend, frontend, generated-api-is-current, config, images]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - { name: mxmail, context: . }
+          - { name: mxmail-dovecot, context: dovecot }
+          - { name: mxmail-postfix, context: postfix }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/${{ matrix.name }}
+          tags: type=raw,value=develop
+      # No layer cache, on purpose: apt packages are then up to date in every image.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
