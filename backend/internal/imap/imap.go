@@ -101,3 +101,86 @@ func sum(lines []string) (u Usage) {
 	}
 	return u
 }
+
+// Watch opens INBOX and calls onMail when it holds or receives messages, until ctx ends or the
+// connection fails. The server announces new mail itself (IMAP IDLE), so nothing is polled.
+// onMail runs on this goroutine: what arrives meanwhile is announced when it returns.
+func (c *Client) Watch(ctx context.Context, renew time.Duration, onReady, onMail func()) error {
+	stop := context.AfterFunc(ctx, func() { c.conn.Close() })
+	defer stop()
+	lines, ok, err := c.command("SELECT INBOX")
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errors.New("SELECT INBOX refused")
+	}
+	count := 0
+	for _, l := range lines {
+		count, _ = track(count, l)
+	}
+	pending := count > 0
+	for {
+		c.n++
+		tag := fmt.Sprintf("a%d ", c.n)
+		_ = c.conn.SetDeadline(time.Now().Add(30 * time.Second))
+		if _, err := fmt.Fprintf(c.conn, "%sIDLE\r\n", tag); err != nil {
+			return err
+		}
+		done := false // DONE sent, waiting for the tagged answer
+		for finished := false; !finished; {
+			line, err := c.r.ReadString('\n')
+			var timeout net.Error
+			switch {
+			case err != nil && !done && line == "" && errors.As(err, &timeout) && timeout.Timeout():
+				// Renew before the server (30 min) or a router forgets the connection.
+				_ = c.conn.SetDeadline(time.Now().Add(30 * time.Second))
+				if _, err := fmt.Fprint(c.conn, "DONE\r\n"); err != nil {
+					return err
+				}
+				done = true
+				continue
+			case err != nil:
+				return err
+			case strings.HasPrefix(line, "+"):
+				onReady()
+				_ = c.conn.SetDeadline(time.Now().Add(renew))
+			case strings.HasPrefix(line, tag):
+				if !done || !strings.HasPrefix(line, tag+"OK") {
+					return fmt.Errorf("IDLE refused: %s", strings.TrimSpace(line))
+				}
+				finished = true
+			case strings.HasPrefix(line, "* BYE"):
+				return errors.New("server closed the connection")
+			default:
+				var more bool
+				count, more = track(count, line)
+				pending = pending || more
+			}
+			// A burst is announced line by line: read what is already here, then sync once.
+			if pending && !done && !finished && c.r.Buffered() == 0 {
+				pending = false
+				onMail()
+				_ = c.conn.SetDeadline(time.Now().Add(renew))
+			}
+		}
+	}
+}
+
+// track follows the message count from "* 3 EXISTS" and "* 1 EXPUNGE"; more means mail arrived.
+func track(count int, line string) (int, bool) {
+	f := strings.Fields(line)
+	if len(f) != 3 || f[0] != "*" {
+		return count, false
+	}
+	n, err := strconv.Atoi(f[1])
+	switch {
+	case err != nil:
+		return count, false
+	case f[2] == "EXISTS":
+		return n, n > count
+	case f[2] == "EXPUNGE":
+		return max(count-1, 0), false
+	}
+	return count, false
+}

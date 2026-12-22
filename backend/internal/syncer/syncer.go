@@ -21,7 +21,7 @@ import (
 
 const runTimeout = 30 * time.Minute
 
-var ErrDisabled = errors.New("mailbox is disabled or not ready")
+var ErrDisabled = errors.New("mailbox is disabled, paused or not ready")
 
 // Mover moves everything from one MXRoute mailbox and returns how many messages it moved.
 type Mover func(ctx context.Context, address, upstreamPassword string) (int, error)
@@ -30,10 +30,16 @@ type Syncer struct {
 	Store    *store.Store
 	Move     Mover
 	Interval time.Duration // 0 = manual only
+	Watch    Watcher       // optional: tells when mail arrives, between two intervals
 
 	run     sync.Mutex // one sync at a time
 	mu      sync.Mutex
 	current string
+	ready   map[string]bool // mailboxes with a live watch
+}
+
+func syncable(m store.Mailbox) bool {
+	return m.Active && m.Sync && m.Status == store.StatusReady
 }
 
 // Current is the mailbox being synced, or "".
@@ -71,7 +77,7 @@ func (s *Syncer) All(ctx context.Context) {
 		slog.Error("sync: list mailboxes", "err", err)
 	}
 	for _, m := range boxes {
-		if ctx.Err() == nil && m.Active && m.Status == store.StatusReady {
+		if ctx.Err() == nil && syncable(m) {
 			_ = s.One(ctx, m.Address, false)
 		}
 	}
@@ -85,7 +91,7 @@ func (s *Syncer) One(ctx context.Context, address string, manual bool) error {
 	if err != nil {
 		return err
 	}
-	if !m.Active || m.Status != store.StatusReady {
+	if !syncable(m) {
 		return ErrDisabled
 	}
 	s.setCurrent(address)
@@ -95,7 +101,11 @@ func (s *Syncer) One(ctx context.Context, address string, manual bool) error {
 	defer cancel()
 	moved, err := s.Move(runCtx, m.Address, m.UpstreamPassword)
 	r := store.SyncRun{Mailbox: address, StartedAt: start.Unix(), Duration: int64(time.Since(start).Seconds()), Moved: moved}
-	if err != nil {
+	stopped := err != nil && ctx.Err() != nil // shutdown or pause, not a failure: the next run resumes
+	if stopped && moved == 0 {
+		return err
+	}
+	if err != nil && !stopped {
 		r.Error = err.Error()
 		slog.Error("sync failed", "mailbox", address, "err", err)
 	}
@@ -105,37 +115,64 @@ func (s *Syncer) One(ctx context.Context, address string, manual bool) error {
 	return err
 }
 
-// Imapsync returns a Mover running the imapsync command. masterFile holds the password of the
-// Dovecot master user "sync".
-func Imapsync(upstream, dovecot, masterFile string) Mover {
+// Account is one side of a transfer.
+type Account struct {
+	Host, TLSName, User, Password string // TLSName empty = certificate not checked (private network)
+}
+
+// Dovecot opens a local mailbox through the master user "sync", without the user's password.
+func Dovecot(host, address, master string) Account {
+	return Account{Host: host, User: address + "*sync", Password: master}
+}
+
+// Imapsync returns a Mover running the imapsync command.
+func Imapsync(upstream, dovecot, master string) Mover {
 	return func(ctx context.Context, address, password string) (int, error) {
-		dir, err := os.MkdirTemp("", "sync-")
-		if err != nil {
-			return 0, err
-		}
-		defer os.RemoveAll(dir)
-		pass := dir + "/upstream" // never on the command line, where `ps` would show it
-		if err := os.WriteFile(pass, []byte(password+"\n"), 0o600); err != nil {
-			return 0, err
-		}
-		cmd := exec.CommandContext(ctx, "imapsync",
-			"--host1", upstream, "--port1", "993", "--ssl1", "--user1", address, "--passfile1", pass,
-			"--sslargs1", "SSL_verify_mode=1", "--sslargs1", "SSL_verifycn_name="+upstream, "--sslargs1", "SSL_verifycn_scheme=imap",
-			"--host2", dovecot, "--port2", "993", "--ssl2", "--user2", address+"*sync", "--passfile2", masterFile,
-			"--automap", "--f1f2", "INBOX.spam=Junk", "--subscribeall",
-			"--delete1", "--noreleasecheck", "--nolog", "--tmpdir", dir, "--nofoldersizes", "--nofoldersizesatend")
-		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-		cmd.WaitDelay = 10 * time.Second
-		out, err := cmd.CombinedOutput()
-		moved, detail := parse(string(out))
-		if err != nil {
-			if detail == "" {
-				detail = err.Error()
-			}
-			return moved, fmt.Errorf("imapsync: %s", detail)
-		}
-		return moved, nil
+		return transfer(ctx, Account{upstream, upstream, address, password}, Dovecot(dovecot, address, master), "--delete1")
 	}
+}
+
+// Copy brings a mailbox from another server and leaves the source untouched. It can run again: known
+// messages are skipped and flags updated. With mirror, messages missing from the source are deleted here.
+func Copy(ctx context.Context, from, to Account, mirror bool) (int, error) {
+	if mirror {
+		return transfer(ctx, from, to, "--delete2")
+	}
+	return transfer(ctx, from, to)
+}
+
+func transfer(ctx context.Context, from, to Account, extra ...string) (int, error) {
+	dir, err := os.MkdirTemp("", "sync-")
+	if err != nil {
+		return 0, err
+	}
+	defer os.RemoveAll(dir)
+	args := []string{"--automap", "--f1f2", "INBOX.spam=Junk", "--subscribeall", "--noreleasecheck", "--nolog", "--tmpdir", dir, "--nofoldersizes", "--nofoldersizesatend"}
+	for i, a := range []Account{from, to} {
+		n := strconv.Itoa(i + 1)
+		pass := dir + "/pass" + n // never on the command line, where `ps` would show it
+		if err := os.WriteFile(pass, []byte(a.Password+"\n"), 0o600); err != nil {
+			return 0, err
+		}
+		args = append(args, "--host"+n, a.Host, "--port"+n, "993", "--ssl"+n, "--user"+n, a.User, "--passfile"+n, pass)
+		if a.TLSName != "" {
+			for _, o := range []string{"SSL_verify_mode=1", "SSL_verifycn_name=" + a.TLSName, "SSL_verifycn_scheme=imap", "SSL_hostname=" + a.TLSName} {
+				args = append(args, "--sslargs"+n, o)
+			}
+		}
+	}
+	cmd := exec.CommandContext(ctx, "imapsync", append(args, extra...)...)
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = 10 * time.Second
+	out, err := cmd.CombinedOutput()
+	moved, detail := parse(string(out))
+	if err != nil {
+		if detail == "" {
+			detail = err.Error()
+		}
+		return moved, fmt.Errorf("imapsync: %s", detail)
+	}
+	return moved, nil
 }
 
 var (

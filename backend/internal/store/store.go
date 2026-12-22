@@ -30,10 +30,16 @@ const (
 type Mailbox struct {
 	Address, PasswordHash, UpstreamPassword string
 	QuotaMB                                 int
-	Active                                  bool
+	Active, Sync                            bool
 	Status, Error                           string
 	CreatedAt, LastSyncAt                   int64
 	LastSyncError                           string
+}
+
+type AppPassword struct {
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	CreatedAt int64  `json:"createdAt"`
 }
 
 type Alias struct {
@@ -101,11 +107,11 @@ func (s *Store) migrate() error {
 	return nil
 }
 
-const mailboxCols = "address, password_hash, upstream_password, quota_mb, active, status, error, created_at, last_sync_at, last_sync_error"
+const mailboxCols = "address, password_hash, upstream_password, quota_mb, active, status, error, created_at, last_sync_at, last_sync_error, sync"
 
 func scanMailbox(row interface{ Scan(...any) error }) (Mailbox, error) {
 	var m Mailbox
-	err := row.Scan(&m.Address, &m.PasswordHash, &m.UpstreamPassword, &m.QuotaMB, &m.Active, &m.Status, &m.Error, &m.CreatedAt, &m.LastSyncAt, &m.LastSyncError)
+	err := row.Scan(&m.Address, &m.PasswordHash, &m.UpstreamPassword, &m.QuotaMB, &m.Active, &m.Status, &m.Error, &m.CreatedAt, &m.LastSyncAt, &m.LastSyncError, &m.Sync)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}
@@ -134,8 +140,8 @@ func (s *Store) Mailbox(ctx context.Context, address string) (Mailbox, error) {
 }
 
 func (s *Store) InsertMailbox(ctx context.Context, m Mailbox) error {
-	_, err := s.db.ExecContext(ctx, "INSERT INTO mailbox(address, password_hash, upstream_password, quota_mb, active, status, created_at) VALUES(?,?,?,?,?,?,?)",
-		m.Address, m.PasswordHash, m.UpstreamPassword, m.QuotaMB, m.Active, m.Status, time.Now().Unix())
+	_, err := s.db.ExecContext(ctx, "INSERT INTO mailbox(address, password_hash, upstream_password, quota_mb, active, status, sync, created_at) VALUES(?,?,?,?,?,?,?,?)",
+		m.Address, m.PasswordHash, m.UpstreamPassword, m.QuotaMB, m.Active, m.Status, m.Sync, time.Now().Unix())
 	return err
 }
 
@@ -156,6 +162,9 @@ func (s *Store) SetStatus(ctx context.Context, address, status, msg string, acti
 func (s *Store) SetActive(ctx context.Context, address string, active bool) error {
 	return s.exec1(ctx, "UPDATE mailbox SET active = ? WHERE address = ?", active, address)
 }
+func (s *Store) SetSync(ctx context.Context, address string, on bool) error {
+	return s.exec1(ctx, "UPDATE mailbox SET sync = ? WHERE address = ?", on, address)
+}
 func (s *Store) SetPasswordHash(ctx context.Context, address, hash string) error {
 	return s.exec1(ctx, "UPDATE mailbox SET password_hash = ? WHERE address = ?", hash, address)
 }
@@ -164,6 +173,32 @@ func (s *Store) SetQuota(ctx context.Context, address string, mb int) error {
 }
 func (s *Store) DeleteMailbox(ctx context.Context, address string) error {
 	return s.exec1(ctx, "DELETE FROM mailbox WHERE address = ?", address)
+}
+
+func (s *Store) AppPasswords(ctx context.Context, address string) ([]AppPassword, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT id, name, created_at FROM app_password WHERE mailbox = ? ORDER BY name", address)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []AppPassword{}
+	for rows.Next() {
+		var a AppPassword
+		if err := rows.Scan(&a.ID, &a.Name, &a.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) InsertAppPassword(ctx context.Context, address, name, hash string) error {
+	_, err := s.db.ExecContext(ctx, "INSERT INTO app_password(mailbox, name, hash, created_at) VALUES(?,?,?,?)", address, name, hash, time.Now().Unix())
+	return err
+}
+
+func (s *Store) DeleteAppPassword(ctx context.Context, address string, id int64) error {
+	return s.exec1(ctx, "DELETE FROM app_password WHERE id = ? AND mailbox = ?", id, address)
 }
 
 func (s *Store) Aliases(ctx context.Context) ([]Alias, error) {

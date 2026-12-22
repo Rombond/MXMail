@@ -67,7 +67,7 @@
 
 	<div class="mb-4 flex items-center justify-between gap-3">
 		<h1 class="text-xl font-semibold">{t('nav.dashboard')}</h1>
-		<Button variant="outline" disabled={!!list.syncing || !boxes.some((b) => b.active)} onclick={syncAll}><RefreshIcon class={list.syncing ? 'animate-spin' : ''} /> {t('dash.sync_all')}</Button>
+		<Button variant="outline" disabled={!!list.syncing || !boxes.some((b) => b.active && b.sync)} onclick={syncAll}><RefreshIcon class={list.syncing ? 'animate-spin' : ''} /> {t('dash.sync_all')}</Button>
 	</div>
 	<div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
 		{#if issues.length}

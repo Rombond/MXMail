@@ -3,6 +3,7 @@
 	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import AddressField from '$lib/components/address-field.svelte';
+	import AppPasswords from '$lib/components/app-passwords.svelte';
 	import ClientSettings from '$lib/components/client-settings.svelte';
 	import FormDialog from '$lib/components/form-dialog.svelte';
 	import MailboxTable from '$lib/components/mailbox-table.svelte';
@@ -15,11 +16,12 @@
 	import { t } from '$lib/i18n/index.svelte';
 	import { toast } from '$lib/toast.svelte';
 
-	type Dialog = { kind: 'create' } | { kind: 'import'; address: string } | { kind: 'edit' | 'disable' | 'delete'; box: Mailbox };
+	type Dialog = { kind: 'create' } | { kind: 'import'; address: string } | { kind: 'edit' | 'disable' | 'pause' | 'resume' | 'delete'; box: Mailbox };
 
 	let list = $state.raw<Schemas['MailboxList']>();
 	let overview = $state.raw<Schemas['Overview']>();
 	const domains = $derived(overview?.domains ?? []);
+	let appPasswords = $state('');
 	let client = $state.raw<{ address: string; password?: string }>();
 	let dialog = $state.raw<Dialog>();
 
@@ -73,7 +75,7 @@
 		refresh();
 	}
 
-	async function update(address: string, body: { password?: string; quotaMb?: number; active?: boolean }) {
+	async function update(address: string, body: { password?: string; quotaMb?: number; active?: boolean; sync?: boolean }) {
 		await expectOk(api.PATCH('/mailboxes/{address}', { ...at(address), body }));
 		toast.success(t('box.saved', { address }));
 		refresh();
@@ -123,12 +125,14 @@
 							<Button {...props} variant="ghost" size="icon" aria-label={t('common.actions', { name: b.address })}><EllipsisIcon /></Button>
 						{/snippet}
 					</Menu.Trigger>
-					<Menu.Content align="end" class="w-52">
+					<Menu.Content align="end" class="w-60">
 						{#if b.status !== 'ready'}
 							<Menu.Item onSelect={() => retry(b.address)}>{t('box.retry')}</Menu.Item>
 						{:else}
-							{#if b.active}<Menu.Item onSelect={() => sync(b.address)}>{t('box.sync_now')}</Menu.Item>{/if}
+							{#if b.active && b.sync}<Menu.Item onSelect={() => sync(b.address)}>{t('box.sync_now')}</Menu.Item>{/if}
 							<Menu.Item onSelect={() => (client = { address: b.address })}>{t('client.menu')}</Menu.Item>
+							<Menu.Item onSelect={() => (appPasswords = b.address)}>{t('app.title')}</Menu.Item>
+							<Menu.Item onSelect={() => open({ kind: b.sync ? 'pause' : 'resume', box: b })}>{t(b.sync ? 'box.pause' : 'box.resume')}</Menu.Item>
 							<Menu.Item onSelect={() => open({ kind: 'edit', box: b })}>{t('box.edit')}</Menu.Item>
 							{#if b.active}
 								<Menu.Item onSelect={() => open({ kind: 'disable', box: b })}>{t('box.disable')}</Menu.Item>
@@ -166,6 +170,9 @@
 	</label>
 {/snippet}
 
+{#if appPasswords}
+	<AppPasswords address={appPasswords} onclose={() => (appPasswords = '')} />
+{/if}
 {#if client && overview}
 	<ClientSettings {...client} settings={overview.client} onclose={() => (client = undefined)} />
 {/if}
@@ -200,6 +207,15 @@
 {:else if dialog?.kind === 'disable'}
 	{const { address } = $derived(dialog.box)}
 	<FormDialog title={t('box.disable')} description={t('box.disable_confirm', { address })} submit={t('box.disable')} action={() => update(address, { active: false })} onclose={close} />
+{:else if dialog?.kind === 'pause' || dialog?.kind === 'resume'}
+	{const { address, sync: on } = $derived(dialog.box)}
+	<FormDialog
+		title={t(on ? 'box.pause' : 'box.resume')}
+		description={t(on ? 'box.pause_confirm' : 'box.resume_confirm', { address })}
+		submit={t(on ? 'box.pause' : 'box.resume')}
+		action={() => update(address, { sync: !on })}
+		onclose={close}
+	/>
 {:else if dialog?.kind === 'delete'}
 	{const { address } = $derived(dialog.box)}
 	<FormDialog title={t('box.delete_title', { address })} description={t('box.delete_help')} submit={t('common.delete')} destructive action={() => remove(address)} onclose={close}>

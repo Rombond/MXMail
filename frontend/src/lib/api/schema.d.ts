@@ -126,6 +126,41 @@ export interface paths {
         patch: operations["patch-mailboxes-by-address"];
         trace?: never;
     };
+    "/mailboxes/{address}/app-passwords": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List mailboxes by address app passwords */
+        get: operations["list-mailboxes-by-address-app-passwords"];
+        put?: never;
+        /** Post mailboxes by address app passwords */
+        post: operations["post-mailboxes-by-address-app-passwords"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mailboxes/{address}/app-passwords/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete mailboxes by address app passwords by ID */
+        delete: operations["delete-mailboxes-by-address-app-passwords-by-id"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/mailboxes/{address}/retry": {
         parameters: {
             query?: never;
@@ -244,6 +279,13 @@ export interface components {
             unmanaged: string[];
             upstreamError: string;
         };
+        AppPassword: {
+            /** Format: int64 */
+            createdAt: number;
+            /** Format: int64 */
+            id: number;
+            name: string;
+        };
         "BodyStruct { Address string \"json:\\\"address\\\" maxLength:\\\"320\\\"\"; Password string \"json:\\\"password\\\"\"; QuotaMB int \"json:\\\"quotaMb\\\" minimum:\\\"0\\\" maximum:\\\"999999\\\"\" }Body": {
             address: string;
             password: string;
@@ -269,6 +311,10 @@ export interface components {
              * @description STARTTLS
              */
             smtpPort: number;
+        };
+        Created: {
+            /** @description Shown only once */
+            password: string;
         };
         Day: {
             /** Format: date */
@@ -346,11 +392,15 @@ export interface components {
             quotaMb: number;
             /** @enum {string} */
             status: "creating" | "ready" | "error";
+            /** @description Mail is collected from MXRoute */
+            sync: boolean;
             /**
              * Format: double
              * @description Used at MXRoute; missing when MXRoute did not answer
              */
             usageMb?: number;
+            /** @description New mail is collected right away */
+            watching: boolean;
         };
         MailboxList: {
             mailboxes: components["schemas"]["Mailbox"][];
@@ -381,6 +431,10 @@ export interface components {
             password?: string;
             /** Format: int64 */
             quotaMb?: number;
+            sync?: boolean;
+        };
+        "Post-mailboxes-by-address-app-passwordsRequest": {
+            name: string;
         };
         "Post-sessionRequest": {
             password: string;
@@ -711,6 +765,102 @@ export interface operations {
                 "application/json": components["schemas"]["Patch-mailboxes-by-addressRequest"];
             };
         };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-mailboxes-by-address-app-passwords": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                address: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppPassword"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "post-mailboxes-by-address-app-passwords": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                address: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Post-mailboxes-by-address-app-passwordsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Created"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-mailboxes-by-address-app-passwords-by-id": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                address: string;
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description No Content */
             204: {

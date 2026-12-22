@@ -40,6 +40,8 @@ type Mailbox struct {
 	Address       string   `json:"address"`
 	Active        bool     `json:"active"`
 	Status        string   `json:"status" enum:"creating,ready,error"`
+	Sync          bool     `json:"sync" doc:"Mail is collected from MXRoute"`
+	Watching      bool     `json:"watching" doc:"New mail is collected right away"`
 	Error         string   `json:"error"`
 	QuotaMB       int      `json:"quotaMb" doc:"Quota at MXRoute, 0 = unlimited"`
 	UsageMB       *float64 `json:"usageMb,omitempty" doc:"Used at MXRoute; missing when MXRoute did not answer"`
@@ -114,7 +116,7 @@ func fail(err error) error {
 	case err == nil:
 		return nil
 	case errors.As(err, &e):
-		if e == mailboxes.ErrInvalidAddress || e == mailboxes.ErrWeakPassword {
+		if e == mailboxes.ErrInvalidAddress || e == mailboxes.ErrInvalidName || e == mailboxes.ErrWeakPassword {
 			return coded(http.StatusUnprocessableEntity, e.Code, e.Message)
 		}
 		return coded(http.StatusConflict, e.Code, e.Message)
@@ -140,6 +142,7 @@ func Register(r chi.Router, d Deps) huma.API {
 		api = humachi.New(r, cfg)
 		registerSession(api, d)
 		registerMailboxes(api, d)
+		registerAppPasswords(api, d)
 		registerAliases(api, d)
 		registerSync(api, d)
 	})
@@ -220,7 +223,7 @@ func registerMailboxes(api huma.API, d Deps) {
 		}
 		stored := storedHere(ctx, d, local)
 		for i, m := range local {
-			b := Mailbox{Address: m.Address, Active: m.Active, Status: m.Status, Error: m.Error, QuotaMB: m.QuotaMB, CreatedAt: m.CreatedAt, LastSyncAt: m.LastSyncAt, LastSyncError: m.LastSyncError}
+			b := Mailbox{Address: m.Address, Active: m.Active, Sync: m.Sync, Watching: m.Active && m.Sync && d.Syncer.Watching(m.Address), Status: m.Status, Error: m.Error, QuotaMB: m.QuotaMB, CreatedAt: m.CreatedAt, LastSyncAt: m.LastSyncAt, LastSyncError: m.LastSyncError}
 			if a, ok := usage[m.Address]; ok {
 				b.UsageMB, b.QuotaMB = &a.UsageMB, a.QuotaMB
 				delete(usage, m.Address)
@@ -257,9 +260,10 @@ func registerMailboxes(api huma.API, d Deps) {
 			Password *string `json:"password,omitempty"`
 			QuotaMB  *int    `json:"quotaMb,omitempty" minimum:"0" maximum:"999999"`
 			Active   *bool   `json:"active,omitempty"`
+			Sync     *bool   `json:"sync,omitempty"`
 		}
 	}) (*struct{}, error) {
-		return nil, fail(d.Boxes.Update(ctx, in.Address, mailboxes.Changes{Password: in.Body.Password, QuotaMB: in.Body.QuotaMB, Active: in.Body.Active}))
+		return nil, fail(d.Boxes.Update(ctx, in.Address, mailboxes.Changes{Password: in.Body.Password, QuotaMB: in.Body.QuotaMB, Active: in.Body.Active, Sync: in.Body.Sync}))
 	})
 	huma.Delete(api, "/mailboxes/{address}", func(ctx context.Context, in *struct {
 		AddressPath
@@ -278,8 +282,42 @@ func registerMailboxes(api huma.API, d Deps) {
 		if !m.Active || m.Status != store.StatusReady {
 			return nil, fail(mailboxes.ErrNotReady)
 		}
+		if !m.Sync {
+			return nil, fail(mailboxes.ErrPaused)
+		}
 		go func() { _ = d.Syncer.One(context.WithoutCancel(ctx), in.Address, true) }()
 		return nil, nil
+	})
+}
+
+func registerAppPasswords(api huma.API, d Deps) {
+	huma.Get(api, "/mailboxes/{address}/app-passwords", func(ctx context.Context, in *AddressPath) (*body[[]store.AppPassword], error) {
+		list, err := d.Store.AppPasswords(ctx, in.Address)
+		if err != nil {
+			return nil, fail(err)
+		}
+		return &body[[]store.AppPassword]{list}, nil
+	})
+	type created struct {
+		Password string `json:"password" doc:"Shown only once"`
+	}
+	huma.Post(api, "/mailboxes/{address}/app-passwords", func(ctx context.Context, in *struct {
+		AddressPath
+		Body struct {
+			Name string `json:"name"`
+		}
+	}) (*body[created], error) {
+		p, err := d.Boxes.AddAppPassword(ctx, in.Address, in.Body.Name)
+		if err != nil {
+			return nil, fail(err)
+		}
+		return &body[created]{created{p}}, nil
+	})
+	huma.Delete(api, "/mailboxes/{address}/app-passwords/{id}", func(ctx context.Context, in *struct {
+		AddressPath
+		ID int64 `path:"id"`
+	}) (*struct{}, error) {
+		return nil, fail(d.Store.DeleteAppPassword(ctx, in.Address, in.ID))
 	})
 }
 

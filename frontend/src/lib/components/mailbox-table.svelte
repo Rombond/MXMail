@@ -40,7 +40,9 @@
 						{b.usageMb === undefined ? '–' : size(b.usageMb)}
 						<span class="text-muted-foreground">/ {b.quotaMb ? size(b.quotaMb) : t('box.unlimited')}</span>
 					</td>
-					<td class="px-4 py-3 whitespace-nowrap">{b.lastSyncAt ? dateTime(b.lastSyncAt) : t('box.never')}</td>
+					<td class="px-4 py-3 whitespace-nowrap">{b.lastSyncAt ? dateTime(b.lastSyncAt) : t('box.never')}
+						{#if b.watching}<span class="block text-muted-foreground">{t('box.instant')}</span>{/if}
+					</td>
 					{#if actions}<td class="px-2">{@render actions(b)}</td>{/if}
 				</tr>
 			{/each}

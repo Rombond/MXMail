@@ -133,3 +133,37 @@ func TestDeleteFailedMailboxKeepsForeignOne(t *testing.T) {
 		t.Fatal("deleted a mailbox that is not ours")
 	}
 }
+
+func TestImportHashStartsPaused(t *testing.T) {
+	s, mx, ctx := setup(t)
+	mx.boxes[addr] = "up"
+	h, _ := hash(pw)
+	if s.ImportHash(ctx, addr, "up", "{SSHA}x") == nil {
+		t.Fatal("bad hash accepted")
+	}
+	want(t, s.ImportHash(ctx, addr, "up", h), nil)
+	m, _ := s.Store.Mailbox(ctx, addr)
+	if m.Sync || !m.Active || m.PasswordHash != h {
+		t.Fatalf("%+v", m)
+	}
+	want(t, s.Delete(ctx, addr, true), ErrPaused)
+	if _, ok := mx.boxes[addr]; !ok {
+		t.Fatal("deleted at MXRoute while paused")
+	}
+}
+
+func TestAppPasswordsGoWithTheMailbox(t *testing.T) {
+	s, _, ctx := setup(t)
+	want(t, s.Create(ctx, addr, pw, 50), nil)
+	_, err := s.AddAppPassword(ctx, addr, " ")
+	want(t, err, ErrInvalidName)
+	p, err := s.AddAppPassword(ctx, addr, "phone")
+	want(t, err, nil)
+	if list, _ := s.Store.AppPasswords(ctx, addr); len(p) < 20 || len(list) != 1 || list[0].Name != "phone" {
+		t.Fatal(p, list)
+	}
+	want(t, s.Delete(ctx, addr, false), nil)
+	if list, _ := s.Store.AppPasswords(ctx, addr); len(list) != 0 {
+		t.Fatal("app password survived its mailbox")
+	}
+}

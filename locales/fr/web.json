@@ -69,7 +69,7 @@
 	"alias.delete_confirm": "Les mails envoyés à {address} seront refusés. Supprimer cet alias ?",
 	"alias.unmanaged": "Seulement chez MXRoute : {list}",
 	"sync.title": "Synchro",
-	"sync.every": "Toutes les {minutes} min. Les passages automatiques sans nouveau mail ne sont pas affichés.",
+	"sync.every": "Les nouveaux mails sont rapatriés aussitôt. Une synchro complète tourne aussi toutes les {minutes} min, non affichée si elle ne trouve rien.",
 	"sync.manual": "La synchro automatique est désactivée.",
 	"sync.quota": "Compte MXRoute : {used} utilisés sur {limit}",
 	"sync.empty": "Rien pour l'instant.",
@@ -148,5 +148,18 @@
 	"dns.about.mx": "Serveurs qui reçoivent les mails du domaine.",
 	"dns.about.spf": "Serveurs autorisés à envoyer pour le domaine.",
 	"dns.about.dkim": "Clé qui prouve qu'un mail a été signé par MXRoute.",
-	"dns.about.dmarc": "Ce que les autres serveurs font des mails qui échouent à SPF et DKIM."
+	"dns.about.dmarc": "Ce que les autres serveurs font des mails qui échouent à SPF et DKIM.",
+	"app.title": "Mots de passe d'application",
+	"app.help": "Mots de passe en plus pour {address}, un par app ou appareil. En supprimer un ne coupe que cette app.",
+	"app.empty": "Aucun mot de passe d'application.",
+	"app.created": "Copie-le maintenant : il ne pourra plus être affiché.",
+	"app.name": "Nom de l'app ou de l'appareil",
+	"box.instant": "Nouveaux mails rapatriés aussitôt",
+	"box.status.paused": "Synchro en pause",
+	"box.pause": "Mettre la synchro en pause",
+	"box.resume": "Activer la synchro MXRoute",
+	"box.pause_confirm": "Les nouveaux mails de {address} attendront chez MXRoute jusqu'à ce que tu réactives la synchro.",
+	"box.resume_confirm": "Tous les mails de {address} seront déplacés ici et supprimés de MXRoute. Vérifie d'abord qu'aucun autre serveur, comme Mailcow, ne synchronise encore cette boîte.",
+	"error.paused": "Active d'abord la synchro MXRoute, pour ne perdre aucun mail.",
+	"error.invalid_name": "Le nom doit faire de 1 à 60 caractères."
 }

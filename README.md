@@ -20,6 +20,27 @@ Use a dedicated test mailbox: once a mailbox is created or imported, the sync **
 
 Open http://localhost:8085. The generated admin password is in `state/admin-pass`.
 
+## Collecting mail
+
+One connection per mailbox stays open to MXRoute (IMAP IDLE), so new mail is moved within seconds. A full sync also runs every `SYNC_INTERVAL` (5 min) for the spam folder and broken connections. The sync of a mailbox can be paused: its mail then waits at MXRoute.
+
+App passwords are extra passwords for one mailbox, one per app or device. Each can be deleted on its own.
+
+## Moving from Mailcow
+
+Two servers must never collect the same MXRoute mailbox, so an imported mailbox starts with its sync **paused**. Mailboxes are always named one by one.
+
+    # On the Mailcow server, read-only. The output contains passwords: mode 600, delete it afterwards.
+    (umask 077; ./scripts/mailcow-export.sh > export.json)
+
+    # Keeps the current passwords. -create also creates at MXRoute a mailbox that Mailcow does not collect.
+    docker compose exec -T mxmail mxmail import-mailcow user@example.com < export.json
+
+    # Copies the mail and leaves Mailcow untouched. Run it as often as needed.
+    docker compose exec -T mxmail mxmail copy-mailcow -host mailcow.example.com -tls-name mailcow.example.com user@example.com < export.json
+
+`-mirror` also deletes here what is gone from Mailcow. Use it only before people start using the new server. At the switch: stop the Mailcow sync jobs, copy a last time, then turn on the sync in the admin. App passwords, calendars, contacts and Exchange ActiveSync are not migrated.
+
 ## Development
 
 `backend/` is the Go server, `frontend/` the Svelte app, `locales/` the texts. `make test` runs the checks. After an API change, `make generate` rebuilds the TypeScript types.
@@ -28,6 +49,7 @@ End-to-end tests use real MXRoute mailboxes. They need `TEST_ADDRESS` in `.env`,
 
     python3 scripts/test_admin.py         # creates then deletes a throwaway mailbox and alias
     python3 scripts/test_send.py          # auth checks and one real mail
+    python3 scripts/test_migration.py     # instant sync, app passwords, pause, Mailcow import and copy
     python3 scripts/test_interrupt.py     # kills a sync midway, checks nothing is lost
 
 ## Known limits

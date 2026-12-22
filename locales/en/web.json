@@ -69,7 +69,7 @@
 	"alias.delete_confirm": "Mail sent to {address} will be refused. Delete this alias?",
 	"alias.unmanaged": "Only at MXRoute: {list}",
 	"sync.title": "Sync",
-	"sync.every": "Every {minutes} min. Automatic runs that found nothing are not listed.",
+	"sync.every": "New mail is collected right away. A full sync also runs every {minutes} min; it is not listed when it finds nothing.",
 	"sync.manual": "Automatic sync is off.",
 	"sync.quota": "MXRoute account: {used} of {limit} used",
 	"sync.empty": "Nothing yet.",
@@ -148,5 +148,18 @@
 	"dns.about.mx": "Servers that receive the mail of the domain.",
 	"dns.about.spf": "Servers allowed to send for the domain.",
 	"dns.about.dkim": "Key that proves a message was signed by MXRoute.",
-	"dns.about.dmarc": "What other servers do with mail that fails SPF and DKIM."
+	"dns.about.dmarc": "What other servers do with mail that fails SPF and DKIM.",
+	"app.title": "App passwords",
+	"app.help": "Extra passwords for {address}, one per app or device. Deleting one cuts off only that app.",
+	"app.empty": "No app password yet.",
+	"app.created": "Copy it now: it cannot be shown again.",
+	"app.name": "Name of the app or device",
+	"box.instant": "New mail collected right away",
+	"box.status.paused": "Sync paused",
+	"box.pause": "Pause the MXRoute sync",
+	"box.resume": "Turn on the MXRoute sync",
+	"box.pause_confirm": "New mail for {address} will wait at MXRoute until you turn the sync on again.",
+	"box.resume_confirm": "All mail of {address} will move here and be deleted from MXRoute. First make sure that no other server, such as Mailcow, still syncs this mailbox.",
+	"error.paused": "Turn the MXRoute sync on first, so that no mail is lost.",
+	"error.invalid_name": "The name must be 1 to 60 characters long."
 }
