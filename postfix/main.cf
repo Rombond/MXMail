@@ -19,6 +19,9 @@ smtp_sasl_password_maps = sqlite:/etc/postfix/relay_password.cf
 
 smtpd_tls_cert_file = /tls/cert.pem
 smtpd_tls_key_file = /tls/key.pem
+# Password guessing: at most 10 logins a minute per client (Dovecot also slows down failures).
+smtpd_client_auth_rate_limit = 10
+smtpd_client_connection_rate_limit = 60
 smtpd_sasl_type = dovecot
 smtpd_sasl_path = inet:dovecot:12345
 smtpd_sender_login_maps = sqlite:/etc/postfix/sender_login.cf
