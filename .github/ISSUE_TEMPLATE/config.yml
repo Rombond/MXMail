@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://github.com/Rombond/MXMail#readme
+    about: Installation, migration from Mailcow, known limits.
+  - name: Report a security vulnerability
+    url: https://github.com/Rombond/MXMail/security/advisories/new
+    about: Please report security problems privately, not as an issue.
