@@ -1,221 +1,127 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
-	import PlusIcon from '@lucide/svelte/icons/plus';
-	import AddressField from '$lib/components/address-field.svelte';
-	import FormDialog from '$lib/components/form-dialog.svelte';
-	import PasswordField from '$lib/components/password-field.svelte';
-	import { Badge } from '$lib/components/ui/badge';
-	import { Button } from '$lib/components/ui/button';
-	import * as Menu from '$lib/components/ui/dropdown-menu';
-	import { Input } from '$lib/components/ui/input';
+	import { resolve } from '$app/paths';
+	import AlertIcon from '@lucide/svelte/icons/triangle-alert';
+	import CheckIcon from '@lucide/svelte/icons/circle-check';
+	import XIcon from '@lucide/svelte/icons/circle-x';
+	import BarChart from '$lib/components/bar-chart.svelte';
+	import MailboxTable from '$lib/components/mailbox-table.svelte';
+	import StatTile from '$lib/components/stat-tile.svelte';
 	import { Skeleton } from '$lib/components/ui/skeleton';
-	import { api, errorText, expectOk, unwrap, type Mailbox, type Schemas } from '$lib/api/client';
-	import { dateTime, size, t } from '$lib/i18n/index.svelte';
+	import { api, errorText, unwrap, type Schemas } from '$lib/api/client';
+	import { problems } from '$lib/health';
+	import { dateTime, day, number, size, t } from '$lib/i18n/index.svelte';
 	import { toast } from '$lib/toast.svelte';
 
-	type Dialog = { kind: 'create' } | { kind: 'import'; address: string } | { kind: 'edit' | 'disable' | 'delete'; box: Mailbox };
-
-	let list = $state.raw<Schemas['MailboxList']>();
-	let domains = $state.raw<string[]>([]);
-	let dialog = $state.raw<Dialog>();
-
-	// form fields, reset by open()
-	let local = $state('');
-	let domain = $state('');
-	let password = $state('');
-	let upstreamPassword = $state('');
-	let quota = $state<number>(1024);
-	let upstream = $state(false);
-
-	function open(d: Dialog) {
-		local = password = upstreamPassword = '';
-		domain = domains[0] ?? '';
-		upstream = false;
-		quota = d.kind === 'edit' ? d.box.quotaMb : 1024;
-		dialog = d;
-	}
-	const close = () => (dialog = undefined);
+	const MB = 1024 * 1024;
+	const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+	type Data = { list: Schemas['MailboxList']; overview: Schemas['Overview']; days: Schemas['Day'][]; runs: Schemas['SyncRun'][] };
+	let data = $state.raw<Data>();
 
 	async function load() {
-		list = await unwrap(api.GET('/mailboxes'));
+		const [list, overview, days, runs] = await Promise.all([
+			unwrap(api.GET('/mailboxes')),
+			unwrap(api.GET('/overview')),
+			unwrap(api.GET('/daily', { params: { query: { tz } } })),
+			unwrap(api.GET('/sync-runs')),
+		]);
+		data = { list, overview, days, runs };
 	}
-	const refresh = () => load().catch((e) => toast.error(errorText(e)));
 
 	onMount(() => {
-		refresh();
-		unwrap(api.GET('/overview'))
-			.then((o) => (domains = o.domains))
-			.catch((e) => toast.error(errorText(e)));
-		const timer = setInterval(() => document.visibilityState === 'visible' && load().catch(() => {}), 15_000);
+		load().catch((e) => toast.error(errorText(e)));
+		const timer = setInterval(() => document.visibilityState === 'visible' && load().catch(() => {}), 30_000);
 		return () => clearInterval(timer);
 	});
 
-	const at = (address: string) => ({ params: { path: { address } } });
-
-	async function create() {
-		const address = `${local.trim().toLowerCase()}@${domain}`;
-		try {
-			await expectOk(api.POST('/mailboxes', { body: { address, password, quotaMb: quota } }));
-		} finally {
-			refresh(); // a failed creation leaves a line with a Retry action
-		}
-		toast.success(t('box.created', { address }));
-	}
-
-	async function importBox(address: string) {
-		await expectOk(api.POST('/mailbox-imports', { body: { address, upstreamPassword, password } }));
-		toast.success(t('box.saved', { address }));
-		refresh();
-	}
-
-	async function update(address: string, body: { password?: string; quotaMb?: number; active?: boolean }) {
-		await expectOk(api.PATCH('/mailboxes/{address}', { ...at(address), body }));
-		toast.success(t('box.saved', { address }));
-		refresh();
-	}
-
-	async function remove(address: string) {
-		await expectOk(api.DELETE('/mailboxes/{address}', { params: { path: { address }, query: { upstream } } }));
-		toast.success(t('box.deleted', { address }));
-		refresh();
-	}
-
-	async function run(job: Promise<void>, done = '') {
-		try {
-			await job;
-			if (done) toast.success(done);
-		} catch (e) {
-			toast.error(errorText(e));
-		}
-		refresh();
-	}
-	const sync = (address: string) => run(expectOk(api.POST('/mailboxes/{address}/sync', at(address))), t('box.sync_started', { address }));
-	const retry = (address: string) => run(expectOk(api.POST('/mailboxes/{address}/retry', at(address))));
-
-	const statusOf = (b: Mailbox) =>
-		list?.syncing === b.address ? 'syncing' : b.status === 'ready' && !b.active ? 'disabled' : b.status;
+	const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
 </script>
 
-<div class="mb-6 flex flex-wrap items-start justify-between gap-3">
-	<div>
-		<h1 class="text-xl font-semibold">{t('box.title')}</h1>
-		<p class="text-sm text-muted-foreground">{t('box.subtitle')}</p>
-	</div>
-	<Button disabled={!domains.length} onclick={() => open({ kind: 'create' })}><PlusIcon /> {t('box.new')}</Button>
-</div>
-
-{#if !list}
-	<Skeleton class="h-40 w-full" />
+{#if !data}
+	<Skeleton class="h-96 w-full" />
 {:else}
-	{#if list.upstreamError}
-		<p class="mb-4 rounded-lg border border-destructive/40 p-3 text-sm text-destructive" role="alert">{t('common.upstream_down', { detail: list.upstreamError })}</p>
-	{/if}
-	{#if !list.mailboxes.length}
-		<p class="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">{t('box.empty')}</p>
-	{:else}
-		<ul class="divide-y rounded-lg border">
-			{#each list.mailboxes as b (b.address)}
-				{const status = $derived(statusOf(b))}
-				<li class="flex items-center gap-4 p-4">
-					<div class="grid min-w-0 flex-1 gap-1">
-						<div class="flex flex-wrap items-center gap-2">
-							<span class="font-medium break-all">{b.address}</span>
-							<Badge variant={status === 'error' ? 'destructive' : status === 'ready' ? 'secondary' : 'outline'}>{t(`box.status.${status}`)}</Badge>
+	{const { list, overview, days, runs } = $derived(data)}
+	{const boxes = $derived(list.mailboxes)}
+	{const issues = $derived(problems(list, overview))}
+	{const week = $derived(sum(days.slice(-7).map((d) => d.moved)))}
+	{const before = $derived(sum(days.slice(-14, -7).map((d) => d.moved)))}
+	{const recent = $derived(runs.filter((r) => r.moved || r.error).slice(0, 5))}
+	{const lastSync = $derived(Math.max(0, ...boxes.map((b) => b.lastSyncAt)))}
+
+	<h1 class="sr-only">{t('nav.dashboard')}</h1>
+	<div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+		{#if issues.length}
+			<section class="rounded-lg border border-destructive/50 p-4 col-span-full" aria-labelledby="issues">
+				<h2 id="issues" class="flex items-center gap-2 font-medium"><AlertIcon class="size-4 text-destructive" /> {t('dash.attention')}</h2>
+				<ul class="mt-2 grid gap-1 text-sm">
+					{#each issues as text (text)}<li class="break-words">{text}</li>{/each}
+				</ul>
+			</section>
+		{:else}
+			<p class="flex items-center gap-2 col-span-full text-sm">
+				<CheckIcon class="size-4 text-emerald-600 dark:text-emerald-500" />
+				{lastSync ? t('dash.all_good', { date: dateTime(lastSync) }) : t('dash.no_sync')}
+			</p>
+		{/if}
+
+		<StatTile
+			label={t('dash.active')}
+			value={number(boxes.filter((b) => b.active).length)}
+			detail={t('dash.active_detail', { total: boxes.length, unmanaged: list.unmanaged.length })}
+		/>
+		<StatTile
+			label={t('dash.stored')}
+			value={number(sum(boxes.map((b) => b.messages ?? 0)))}
+			detail={t('dash.stored_detail', { size: size(sum(boxes.map((b) => b.bytes ?? 0)) / MB) })}
+		/>
+		<StatTile label={t('dash.week')} value={number(week)} detail={t('dash.week_detail', { count: number(before) })} />
+		<StatTile
+			label={t('dash.account')}
+			value={overview.quotaLimit ? size(overview.quotaUsed / MB) : '–'}
+			detail={overview.quotaLimit ? t('dash.account_detail', { limit: size(overview.quotaLimit / MB) }) : undefined}
+		/>
+
+		<section class="col-span-2 flex flex-col rounded-lg border p-4 lg:col-span-3" aria-labelledby="moved">
+			<h2 id="moved" class="font-medium">{t('dash.chart')}</h2>
+			<div class="mt-auto pt-10">
+				{#if days.some((d) => d.moved)}
+					<BarChart direction="vertical" caption={t('dash.chart')} labelEvery={5} data={days.map((d) => ({ label: day(d.date), value: d.moved, text: number(d.moved) }))} />
+				{:else}
+					<p class="py-16 text-center text-sm text-muted-foreground">{t('sync.empty')}</p>
+				{/if}
+			</div>
+		</section>
+
+		<section class="col-span-2 rounded-lg border p-4 lg:col-span-1" aria-labelledby="recent">
+			<div class="flex items-baseline justify-between gap-2">
+				<h2 id="recent" class="font-medium">{t('dash.recent')}</h2>
+				<a class="text-sm text-muted-foreground hover:text-foreground" href={resolve('/sync')}>{t('dash.see_all')}</a>
+			</div>
+			<ul class="mt-3 grid gap-3 text-sm">
+				{#each recent as r (r.id)}
+					<li class="flex items-start gap-2">
+						{#if r.error}<XIcon class="mt-0.5 size-4 shrink-0 text-destructive" />{:else}<CheckIcon class="mt-0.5 size-4 shrink-0 text-muted-foreground" />{/if}
+						<div class="min-w-0">
+							<p class="break-words">{r.error ? t('dash.run_failed') : t('dash.run_moved', { count: number(r.moved) })}</p>
+							<p class="break-words text-muted-foreground">{r.mailbox}, {dateTime(r.startedAt)}</p>
 						</div>
-						<p class="flex flex-wrap gap-x-4 text-sm text-muted-foreground">
-							<span>{t('box.last_sync', { date: b.lastSyncAt ? dateTime(b.lastSyncAt) : t('box.never') })}</span>
-							{#if b.usageMb !== undefined}
-								<span>{t('box.usage', { used: size(b.usageMb), limit: b.quotaMb ? size(b.quotaMb) : t('box.unlimited') })}</span>
-							{/if}
-						</p>
-						{#if b.error || b.lastSyncError}<p class="text-sm break-words text-destructive">{b.error || b.lastSyncError}</p>{/if}
-					</div>
-					<Menu.Root>
-						<Menu.Trigger>
-							{#snippet child({ props })}
-								<Button {...props} variant="ghost" size="icon" aria-label={t('common.actions', { name: b.address })}><EllipsisIcon /></Button>
-							{/snippet}
-						</Menu.Trigger>
-						<Menu.Content align="end" class="w-44">
-							{#if b.status !== 'ready'}
-								<Menu.Item onSelect={() => retry(b.address)}>{t('box.retry')}</Menu.Item>
-							{:else}
-								{#if b.active}<Menu.Item onSelect={() => sync(b.address)}>{t('box.sync_now')}</Menu.Item>{/if}
-								<Menu.Item onSelect={() => open({ kind: 'edit', box: b })}>{t('box.edit')}</Menu.Item>
-								{#if b.active}
-									<Menu.Item onSelect={() => open({ kind: 'disable', box: b })}>{t('box.disable')}</Menu.Item>
-								{:else}
-									<Menu.Item onSelect={() => run(update(b.address, { active: true }))}>{t('box.enable')}</Menu.Item>
-								{/if}
-							{/if}
-							<Menu.Separator />
-							<Menu.Item variant="destructive" onSelect={() => open({ kind: 'delete', box: b })}>{t('common.delete')}</Menu.Item>
-						</Menu.Content>
-					</Menu.Root>
-				</li>
-			{/each}
-		</ul>
-	{/if}
+					</li>
+				{:else}
+					<li class="text-muted-foreground">{t('sync.empty')}</li>
+				{/each}
+			</ul>
+		</section>
 
-	{#if list.unmanaged.length}
-		<h2 class="mt-8 font-medium">{t('box.unmanaged')}</h2>
-		<p class="mb-3 text-sm text-muted-foreground">{t('box.unmanaged_help')}</p>
-		<ul class="divide-y rounded-lg border">
-			{#each list.unmanaged as address (address)}
-				<li class="flex items-center justify-between gap-4 px-4 py-2 text-sm">
-					<span class="break-all">{address}</span>
-					<Button variant="outline" size="sm" onclick={() => open({ kind: 'import', address })}>{t('box.import')}</Button>
-				</li>
-			{/each}
-		</ul>
-	{/if}
-{/if}
-
-{#snippet quotaField()}
-	<label class="grid gap-1.5 text-sm">
-		{t('box.quota')}
-		<Input type="number" required min={0} max={999999} step={1} bind:value={quota} />
-		<span class="text-xs text-muted-foreground">{t('box.quota_help')}</span>
-	</label>
-{/snippet}
-
-{#if dialog?.kind === 'create'}
-	<FormDialog title={t('box.new')} description={t('box.create_help')} submit={t('common.create')} action={create} onclose={close}>
-		<AddressField {domains} bind:local bind:domain />
-		<PasswordField label={t('common.password')} bind:value={password} />
-		{@render quotaField()}
-	</FormDialog>
-{:else if dialog?.kind === 'import'}
-	{const address = $derived(dialog.address)}
-	<FormDialog title={t('box.import_title', { address })} submit={t('box.import')} action={() => importBox(address)} onclose={close}>
-		<p class="rounded-lg border border-destructive/40 p-3 text-sm">{t('box.import_warning')}</p>
-		<label class="grid gap-1.5 text-sm">
-			{t('box.import_upstream')}
-			<Input type="password" required autocomplete="off" bind:value={upstreamPassword} />
-		</label>
-		<PasswordField label={t('box.import_local')} bind:value={password} />
-	</FormDialog>
-{:else if dialog?.kind === 'edit'}
-	{const box = $derived(dialog.box)}
-	<FormDialog
-		title={box.address}
-		submit={t('common.save')}
-		action={() => update(box.address, { password: password || undefined, quotaMb: quota === box.quotaMb ? undefined : quota })}
-		onclose={close}
-	>
-		<PasswordField label={t('box.new_password')} required={false} bind:value={password} />
-		{@render quotaField()}
-	</FormDialog>
-{:else if dialog?.kind === 'disable'}
-	{const { address } = $derived(dialog.box)}
-	<FormDialog title={t('box.disable')} description={t('box.disable_confirm', { address })} submit={t('box.disable')} action={() => update(address, { active: false })} onclose={close} />
-{:else if dialog?.kind === 'delete'}
-	{const { address } = $derived(dialog.box)}
-	<FormDialog title={t('box.delete_title', { address })} description={t('box.delete_help')} submit={t('common.delete')} destructive action={() => remove(address)} onclose={close}>
-		<label class="flex items-start gap-2 text-sm">
-			<input type="checkbox" class="mt-0.5 size-4 accent-destructive" bind:checked={upstream} />
-			{t('box.delete_upstream')}
-		</label>
-	</FormDialog>
+		<section class="col-span-full min-w-0" aria-labelledby="boxes">
+			<div class="mb-3 flex items-baseline justify-between gap-2">
+				<h2 id="boxes" class="font-medium">{t('nav.mailboxes')}</h2>
+				<a class="text-sm text-muted-foreground hover:text-foreground" href={resolve('/mailboxes')}>{t('dash.manage')}</a>
+			</div>
+			{#if boxes.length}
+				<MailboxTable mailboxes={boxes} syncing={list.syncing} />
+			{:else}
+				<p class="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">{t('box.empty')}</p>
+			{/if}
+		</section>
+	</div>
 {/if}

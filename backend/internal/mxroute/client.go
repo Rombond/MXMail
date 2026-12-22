@@ -3,7 +3,6 @@
 package mxroute
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/tls"
@@ -11,12 +10,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
-	"time"
+
+	"github.com/Rombond/MXMail/backend/internal/imap"
 )
 
 var (
@@ -177,38 +176,13 @@ func (c *Client) Quota(ctx context.Context) (q Quota, err error) {
 
 // CheckLogin opens an IMAP session with the mailbox password, then closes it.
 func (c *Client) CheckLogin(ctx context.Context, address, password string) error {
-	if strings.ContainsAny(address+password, "\r\n\x00") {
+	s, err := imap.Login(ctx, c.Server, &tls.Config{MinVersion: tls.VersionTLS12}, address, password)
+	if errors.Is(err, imap.ErrLogin) {
 		return ErrLogin
 	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	d := tls.Dialer{Config: &tls.Config{ServerName: c.Server, MinVersion: tls.VersionTLS12}}
-	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(c.Server, "993"))
 	if err != nil {
 		return err
 	}
-	defer conn.Close()
-	deadline, _ := ctx.Deadline()
-	_ = conn.SetDeadline(deadline)
-	r := bufio.NewReader(conn)
-	if _, err := r.ReadString('\n'); err != nil {
-		return err
-	}
-	quote := strings.NewReplacer(`\`, `\\`, `"`, `\"`)
-	if _, err := fmt.Fprintf(conn, "a LOGIN \"%s\" \"%s\"\r\n", quote.Replace(address), quote.Replace(password)); err != nil {
-		return err
-	}
-	for {
-		line, err := r.ReadString('\n')
-		if err != nil {
-			return err
-		}
-		if rest, ok := strings.CutPrefix(line, "a "); ok {
-			if !strings.HasPrefix(rest, "OK") {
-				return ErrLogin
-			}
-			_, _ = fmt.Fprint(conn, "b LOGOUT\r\n")
-			return nil
-		}
-	}
+	s.Close()
+	return nil
 }

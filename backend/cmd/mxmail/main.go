@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/Rombond/MXMail/backend/internal/api"
 	"github.com/Rombond/MXMail/backend/internal/auth"
+	"github.com/Rombond/MXMail/backend/internal/imap"
 	"github.com/Rombond/MXMail/backend/internal/mailboxes"
 	"github.com/Rombond/MXMail/backend/internal/mxroute"
 	"github.com/Rombond/MXMail/backend/internal/store"
@@ -82,6 +84,11 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("SYNC_INTERVAL: %w", err)
 	}
+	dovecot, masterFile := env("DOVECOT_HOST", "dovecot"), env("MASTER_PASSWORD_FILE", "/run/secrets/master-pass")
+	master, err := secretFile("MASTER_PASSWORD_FILE", masterFile)
+	if err != nil {
+		return err
+	}
 	st, err := store.Open(env("DB_PATH", "/data/mail.db"))
 	if err != nil {
 		return err
@@ -91,12 +98,22 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	mx := &mxroute.Client{BaseURL: "https://api.mxroute.com", Server: server, Username: user, Key: key, Domains: domains, HTTP: &http.Client{Timeout: 30 * time.Second}}
-	sy := &syncer.Syncer{Store: st, Interval: interval, Move: syncer.Imapsync(server, env("DOVECOT_HOST", "dovecot"), env("MASTER_PASSWORD_FILE", "/run/secrets/master-pass"))}
+	sy := &syncer.Syncer{Store: st, Interval: interval, Move: syncer.Imapsync(server, dovecot, masterFile)}
 	boxes := &mailboxes.Service{Store: st, MX: mx, Domains: domains, Sync: func(ctx context.Context, a string) error { return sy.One(ctx, a, true) }}
+
+	usage := func(ctx context.Context, address string) (imap.Usage, error) {
+		// Private Docker network, and the certificate names the public host: not verified, as with imapsync.
+		c, err := imap.Login(ctx, dovecot, &tls.Config{InsecureSkipVerify: true}, address+"*sync", master)
+		if err != nil {
+			return imap.Usage{}, err
+		}
+		defer c.Close()
+		return c.Usage()
+	}
 
 	r := chi.NewRouter()
 	r.Use(secureHeaders)
-	api.Register(r, api.Deps{Store: st, Auth: &auth.Service{Store: st, Password: password}, Boxes: boxes, Syncer: sy, MX: mx, Domains: domains})
+	api.Register(r, api.Deps{Store: st, Auth: &auth.Service{Store: st, Password: password}, Boxes: boxes, Syncer: sy, MX: mx, Domains: domains, Usage: usage})
 	r.NotFound(web.Handler().ServeHTTP)
 
 	srv := &http.Server{Addr: env("LISTEN", ":8080"), Handler: http.NewCrossOriginProtection().Handler(r), ReadHeaderTimeout: 10 * time.Second}

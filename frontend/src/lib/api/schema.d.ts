@@ -39,6 +39,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/daily": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List daily */
+        get: operations["list-daily"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/mailbox-imports": {
         parameters: {
             query?: never;
@@ -206,6 +223,12 @@ export interface components {
             /** @description Current password at MXRoute */
             upstreamPassword: string;
         };
+        Day: {
+            /** Format: date */
+            date: string;
+            /** Format: int64 */
+            moved: number;
+        };
         ErrorDetail: {
             /** @description Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
             location?: string;
@@ -251,11 +274,18 @@ export interface components {
             active: boolean;
             address: string;
             /** Format: int64 */
+            bytes?: number;
+            /** Format: int64 */
             createdAt: number;
             error: string;
             /** Format: int64 */
             lastSyncAt: number;
             lastSyncError: string;
+            /**
+             * Format: int64
+             * @description Stored here; missing when disabled or unreadable
+             */
+            messages?: number;
             /**
              * Format: int64
              * @description Quota at MXRoute, 0 = unlimited
@@ -408,6 +438,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-daily": {
+        parameters: {
+            query?: {
+                /** @description IANA time zone of the browser */
+                tz?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Day"][];
+                };
             };
             /** @description Error */
             default: {

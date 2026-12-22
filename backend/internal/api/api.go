@@ -6,13 +6,16 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
+	_ "time/tzdata" // the image may have no time zones
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/go-chi/chi/v5"
 
 	"github.com/Rombond/MXMail/backend/internal/auth"
+	"github.com/Rombond/MXMail/backend/internal/imap"
 	"github.com/Rombond/MXMail/backend/internal/mailboxes"
 	"github.com/Rombond/MXMail/backend/internal/mxroute"
 	"github.com/Rombond/MXMail/backend/internal/store"
@@ -26,6 +29,8 @@ type Deps struct {
 	Syncer  *syncer.Syncer
 	MX      *mxroute.Client
 	Domains []string
+	// Usage reads what a local mailbox holds.
+	Usage func(ctx context.Context, address string) (imap.Usage, error)
 }
 
 type Mailbox struct {
@@ -35,6 +40,8 @@ type Mailbox struct {
 	Error         string   `json:"error"`
 	QuotaMB       int      `json:"quotaMb" doc:"Quota at MXRoute, 0 = unlimited"`
 	UsageMB       *float64 `json:"usageMb,omitempty" doc:"Used at MXRoute; missing when MXRoute did not answer"`
+	Messages      *int64   `json:"messages,omitempty" doc:"Stored here; missing when disabled or unreadable"`
+	Bytes         *int64   `json:"bytes,omitempty"`
 	CreatedAt     int64    `json:"createdAt"`
 	LastSyncAt    int64    `json:"lastSyncAt"`
 	LastSyncError string   `json:"lastSyncError"`
@@ -65,10 +72,18 @@ type Overview struct {
 	QuotaLimit   int64    `json:"quotaLimit"`
 }
 
+type Day struct {
+	Date  string `json:"date" format:"date"`
+	Moved int64  `json:"moved"`
+}
+
 type body[T any] struct{ Body T }
 type AddressPath struct {
 	Address string `path:"address" maxLength:"320"`
 }
+
+// days shown by the dashboard chart.
+const days = 30
 
 func init() { huma.DefaultArrayNullable = false }
 
@@ -186,11 +201,15 @@ func registerMailboxes(api huma.API, d Deps) {
 		for _, a := range accounts {
 			usage[a.Email] = a
 		}
-		for _, m := range local {
+		stored := storedHere(ctx, d, local)
+		for i, m := range local {
 			b := Mailbox{Address: m.Address, Active: m.Active, Status: m.Status, Error: m.Error, QuotaMB: m.QuotaMB, CreatedAt: m.CreatedAt, LastSyncAt: m.LastSyncAt, LastSyncError: m.LastSyncError}
 			if a, ok := usage[m.Address]; ok {
 				b.UsageMB, b.QuotaMB = &a.UsageMB, a.QuotaMB
 				delete(usage, m.Address)
+			}
+			if u := stored[i]; u != nil {
+				b.Messages, b.Bytes = &u.Messages, &u.Bytes
 			}
 			out.Mailboxes = append(out.Mailboxes, b)
 		}
@@ -247,6 +266,27 @@ func registerMailboxes(api huma.API, d Deps) {
 	})
 }
 
+// storedHere asks Dovecot about every active mailbox at once; nil when unknown.
+func storedHere(ctx context.Context, d Deps, boxes []store.Mailbox) []*imap.Usage {
+	out := make([]*imap.Usage, len(boxes))
+	var wg sync.WaitGroup
+	for i, m := range boxes {
+		if !m.Active {
+			continue
+		}
+		wg.Go(func() {
+			u, err := d.Usage(ctx, m.Address)
+			if err != nil {
+				slog.Warn("cannot read mailbox usage", "mailbox", m.Address, "err", err)
+				return
+			}
+			out[i] = &u
+		})
+	}
+	wg.Wait()
+	return out
+}
+
 func registerAliases(api huma.API, d Deps) {
 	huma.Get(api, "/aliases", func(ctx context.Context, _ *struct{}) (*body[AliasList], error) {
 		local, err := d.Store.Aliases(ctx)
@@ -285,6 +325,30 @@ func registerSync(api huma.API, d Deps) {
 			o.QuotaUsed, o.QuotaLimit = q.Used, q.Limit
 		}
 		return &body[Overview]{o}, nil
+	})
+	huma.Get(api, "/daily", func(ctx context.Context, in *struct {
+		TZ string `query:"tz" doc:"IANA time zone of the browser"`
+	}) (*body[[]Day], error) {
+		loc, err := time.LoadLocation(in.TZ)
+		if err != nil {
+			loc = time.UTC
+		}
+		now := time.Now().In(loc)
+		first := time.Date(now.Year(), now.Month(), now.Day()-days+1, 0, 0, 0, 0, loc)
+		moved, err := d.Store.Moved(ctx, first)
+		if err != nil {
+			return nil, fail(err)
+		}
+		count := map[string]int64{}
+		for _, m := range moved {
+			count[time.Unix(m[0], 0).In(loc).Format(time.DateOnly)] += m[1]
+		}
+		out := make([]Day, days)
+		for i := range out {
+			date := time.Date(first.Year(), first.Month(), first.Day()+i, 12, 0, 0, 0, loc).Format(time.DateOnly)
+			out[i] = Day{date, count[date]}
+		}
+		return &body[[]Day]{out}, nil
 	})
 	huma.Get(api, "/sync-runs", func(ctx context.Context, _ *struct{}) (*body[[]store.SyncRun], error) {
 		runs, err := d.Store.SyncRuns(ctx, 100)

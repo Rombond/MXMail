@@ -24,7 +24,7 @@ const (
 	StatusCreating = "creating"
 	StatusReady    = "ready"
 	StatusError    = "error"
-	maxRuns        = 500
+	runsKept       = 90 * 24 * time.Hour
 )
 
 type Mailbox struct {
@@ -200,7 +200,7 @@ func (s *Store) RecordSync(ctx context.Context, r SyncRun, keep bool) error {
 	if _, err := s.db.ExecContext(ctx, "INSERT INTO sync_run(mailbox, started_at, duration, moved, error) VALUES(?,?,?,?,?)", r.Mailbox, r.StartedAt, r.Duration, r.Moved, r.Error); err != nil {
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, "DELETE FROM sync_run WHERE id <= (SELECT MAX(id) FROM sync_run) - ?", maxRuns)
+	_, err := s.db.ExecContext(ctx, "DELETE FROM sync_run WHERE started_at < ?", time.Now().Add(-runsKept).Unix())
 	return err
 }
 
@@ -214,6 +214,23 @@ func (s *Store) SyncRuns(ctx context.Context, limit int) ([]SyncRun, error) {
 	for rows.Next() {
 		var r SyncRun
 		if err := rows.Scan(&r.ID, &r.Mailbox, &r.StartedAt, &r.Duration, &r.Moved, &r.Error); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// Moved lists when messages were moved since a date, as unix time and count.
+func (s *Store) Moved(ctx context.Context, since time.Time) (out [][2]int64, _ error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT started_at, moved FROM sync_run WHERE started_at >= ? AND moved > 0", since.Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var r [2]int64
+		if err := rows.Scan(&r[0], &r[1]); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

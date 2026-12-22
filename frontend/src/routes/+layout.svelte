@@ -19,7 +19,8 @@
 	let { children } = $props();
 
 	const links = [
-		{ href: '/', label: 'nav.mailboxes' },
+		{ href: '/', label: 'nav.dashboard' },
+		{ href: '/mailboxes', label: 'nav.mailboxes' },
 		{ href: '/aliases', label: 'nav.aliases' },
 		{ href: '/sync', label: 'nav.sync' },
 	] as const;
@@ -38,13 +39,13 @@
 {:else if session.authenticated}
 	<header class="border-b">
 		<div class="flex h-14 items-center gap-1 px-4 md:px-6">
-			<span class="mr-3 flex items-center gap-2 font-semibold"><MailIcon class="size-5" /><span class="hidden sm:inline">MXMail</span></span>
-			<nav class="flex flex-1 gap-1">
+			<span class="mr-1 flex items-center sm:mr-3 gap-2 font-semibold"><MailIcon class="size-5" /><span class="hidden sm:inline">MXMail</span></span>
+			<nav class="flex min-w-0 flex-1 overflow-x-auto sm:gap-1">
 				{#each links as l (l.href)}
 					<a
 						href={resolve(l.href)}
 						aria-current={page.url.pathname === l.href ? 'page' : undefined}
-						class="rounded-md px-2.5 py-1.5 text-sm text-muted-foreground hover:text-foreground aria-[current=page]:bg-accent aria-[current=page]:text-foreground"
+						class="shrink-0 rounded-md px-2 sm:px-2.5 py-1.5 text-sm text-muted-foreground hover:text-foreground aria-[current=page]:bg-accent aria-[current=page]:text-foreground"
 					>
 						{t(l.label)}
 					</a>

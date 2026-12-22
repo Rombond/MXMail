@@ -56,6 +56,11 @@ export const hasKey = (key: string): key is Key => key in en;
 export const dateTime = (unix: number) =>
 	new Intl.DateTimeFormat(i18n.locale, { dateStyle: 'medium', timeStyle: 'short' }).format(unix * 1000);
 
+export const number = (n: number) => new Intl.NumberFormat(i18n.locale).format(n);
+
+/** Short day from an ISO date (2026-12-22). */
+export const day = (iso: string) => new Intl.DateTimeFormat(i18n.locale, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(iso));
+
 /** Size from a number of megabytes. */
 export const size = (mb: number) => {
 	const [value, unit] = mb >= 1024 ? [mb / 1024, 'gigabyte'] : [mb, 'megabyte'];
