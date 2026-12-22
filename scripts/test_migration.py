@@ -61,8 +61,8 @@ try:
         "-v", f"{ROOT}/state/master-users:/etc/dovecot/master-users:ro", "mxmail-dovecot"], check=True, capture_output=True); time.sleep(2)
     src = imaplib.IMAP4_SSL("localhost", 2993, ssl_context=local_tls, timeout=20); src.login(U + "*sync", secret("master-pass"))
     src.create("Projets"); a, b, c = newid(), newid(), newid(); drop(src, "INBOX", a); drop(src, "INBOX", b); drop(src, "Projets", c)
-    old = set(local_ids(user=U))
-    r = cli("copy-mailcow", "-host", SRC, U, data=exp); check("copy: all folders", {a, b} <= set(local_ids(user=U)) and local_ids("Projets", U) == [c], r)
+    old = set(local_ids("Projets", U))  # files of an earlier run: deleting a mailbox keeps them
+    r = cli("copy-mailcow", "-host", SRC, U, data=exp); check("copy: all folders", {a, b} <= set(local_ids(user=U)) and [x for x in local_ids("Projets", U) if x not in old] == [c], r)
     check("copy: source untouched", len(ids(src, "INBOX")) == 2)
     r = cli("copy-mailcow", "-host", SRC, U, data=exp); check("second copy adds nothing", local_ids(user=U).count(a) == 1 and "0 messages" in r.stdout, r)
     src.select("INBOX"); src.store("1", "+FLAGS", r"\Deleted"); src.expunge()

@@ -20,6 +20,16 @@ Use a dedicated test mailbox: once a mailbox is created or imported, the sync **
 
 Open http://localhost:8085. The generated admin password is in `state/admin-pass`.
 
+## Install on a server
+
+`deploy/` holds a compose file for a server on a private network, next to another mail server if needed: admin 8086, IMAPS 1993, submission 1587 by default.
+
+    ./deploy/load.sh root@server                                  # build here, load the images there
+    prepare.sh ${ROOT_STORAGE}/mxmail < mxroute-api-key           # on the server, as root
+    docker compose --env-file .env -f compose.yaml up -d          # on the server, .env from deploy/.env.example
+
+The `mxmail` container turns unhealthy after 15 minutes of failed or late syncs. Back up `${ROOT_STORAGE}/mxmail`: it holds the only copy of the mail.
+
 ## Collecting mail
 
 One connection per mailbox stays open to MXRoute (IMAP IDLE), so new mail is moved within seconds. A full sync also runs every `SYNC_INTERVAL` (5 min) for the spam folder and broken connections. The sync of a mailbox can be paused: its mail then waits at MXRoute.

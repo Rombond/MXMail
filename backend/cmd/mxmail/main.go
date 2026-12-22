@@ -38,6 +38,13 @@ func main() {
 		fmt.Println(string(spec))
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "health" {
+		if err := health(); err != nil {
+			fmt.Println(err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && (os.Args[1] == "import-mailcow" || os.Args[1] == "copy-mailcow") {
 		if err := migrate(os.Args[1], os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, err)
