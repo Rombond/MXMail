@@ -1,30 +1,30 @@
-# Server install. Images are built on another machine and loaded with deploy/load.sh.
-# Data lives in ${ROOT_STORAGE}/mxmail: back it up, it holds the only copy of the mail.
+# Server install: fill in .env, run prepare.sh once, then docker compose up -d. See README.md.
+# Everything lives in DATA_DIR: back it up, it holds the only copy of the mail.
 name: mxmail
 services:
   mxmail:
     container_name: mxmail
-    image: mxmail:local
+    image: ghcr.io/rombond/mxmail:${MXMAIL_VERSION:-latest}
     init: true
     restart: unless-stopped
     user: "1000:1000"
-    ports: ["${LAN_IP:?set it}:${ADMIN_PORT:-8086}:8080"]
+    ports: ["${LAN_IP:?set it in .env}:${ADMIN_PORT:-8086}:8080"]
     environment:
-      MX_HOST: ${MX_HOST:?set it}
-      MX_USERNAME: ${MX_USERNAME:?set it}
-      MX_DOMAINS: ${MX_DOMAINS:?set it}
+      MX_HOST: ${MX_HOST:?set it in .env}
+      MX_USERNAME: ${MX_USERNAME:?set it in .env}
+      MX_DOMAINS: ${MX_DOMAINS:?set it in .env}
       SYNC_INTERVAL: ${SYNC_INTERVAL:-5m}
-      PUBLIC_HOST: ${PUBLIC_HOST:?set it}
-      PUBLIC_IMAP_PORT: ${IMAP_PORT:-1993}
-      PUBLIC_SMTP_PORT: ${SMTP_PORT:-1587}
+      PUBLIC_HOST: ${PUBLIC_HOST:?set it in .env}
+      PUBLIC_IMAP_PORT: ${IMAP_PORT:-993}
+      PUBLIC_SMTP_PORT: ${SMTP_PORT:-587}
       DNS_SERVER: ${DNS_SERVER:-1.1.1.1:53}
       SSO_SECRET_FILE: /run/secrets/sso-secret
     volumes:
-      - ${ROOT_STORAGE:?set it}/mxmail/db:/data
-      - ${ROOT_STORAGE}/mxmail/mxroute-api-key:/run/secrets/mxroute-api-key:ro
-      - ${ROOT_STORAGE}/mxmail/admin-pass:/run/secrets/admin-pass:ro
-      - ${ROOT_STORAGE}/mxmail/master-pass:/run/secrets/master-pass:ro
-      - ${ROOT_STORAGE}/mxmail/sso-secret:/run/secrets/sso-secret:ro
+      - ${DATA_DIR:-./data}/db:/data
+      - ${DATA_DIR:-./data}/mxroute-api-key:/run/secrets/mxroute-api-key:ro
+      - ${DATA_DIR:-./data}/admin-pass:/run/secrets/admin-pass:ro
+      - ${DATA_DIR:-./data}/master-pass:/run/secrets/master-pass:ro
+      - ${DATA_DIR:-./data}/sso-secret:/run/secrets/sso-secret:ro
     # Unhealthy after 15 min of failed or late syncs, so one network hiccup raises no alert.
     healthcheck:
       test: ["CMD", "mxmail", "health"]
@@ -33,28 +33,28 @@ services:
       retries: 15
   dovecot:
     container_name: mxmail-dovecot
-    image: mxmail-dovecot:local
+    image: ghcr.io/rombond/mxmail-dovecot:${MXMAIL_VERSION:-latest}
     restart: unless-stopped
-    ports: ["${LAN_IP}:${IMAP_PORT:-1993}:993"]
+    ports: ["${LAN_IP}:${IMAP_PORT:-993}:993"]
     volumes:
-      - ${ROOT_STORAGE}/mxmail/vmail:/srv/vmail
-      - ${ROOT_STORAGE}/mxmail/db:/data:ro
-      - ${ROOT_STORAGE}/mxmail/master-users:/etc/dovecot/master-users:ro
+      - ${DATA_DIR:-./data}/vmail:/srv/vmail
+      - ${DATA_DIR:-./data}/db:/data:ro
+      - ${DATA_DIR:-./data}/master-users:/etc/dovecot/master-users:ro
       # Read again at each start: restart both services after a certificate renewal.
-      - ${TLS_CERT:?set it}:/tls/cert.pem:ro
-      - ${TLS_KEY:?set it}:/tls/key.pem:ro
+      - ${TLS_CERT:-${DATA_DIR:-./data}/tls/cert.pem}:/tls/cert.pem:ro
+      - ${TLS_KEY:-${DATA_DIR:-./data}/tls/key.pem}:/tls/key.pem:ro
   postfix:
     container_name: mxmail-postfix
-    image: mxmail-postfix:local
+    image: ghcr.io/rombond/mxmail-postfix:${MXMAIL_VERSION:-latest}
     restart: unless-stopped
     depends_on: [dovecot]
-    ports: ["${LAN_IP}:${SMTP_PORT:-1587}:587"]
+    ports: ["${LAN_IP}:${SMTP_PORT:-587}:587"]
     environment:
       MX_HOST: ${MX_HOST}
     volumes:
-      - ${ROOT_STORAGE}/mxmail/db:/data:ro
-      - ${TLS_CERT}:/tls/cert.pem:ro
-      - ${TLS_KEY}:/tls/key.pem:ro
+      - ${DATA_DIR:-./data}/db:/data:ro
+      - ${TLS_CERT:-${DATA_DIR:-./data}/tls/cert.pem}:/tls/cert.pem:ro
+      - ${TLS_KEY:-${DATA_DIR:-./data}/tls/key.pem}:/tls/key.pem:ro
       - spool:/var/spool/postfix # outgoing mail waiting for MXRoute
 volumes:
   spool:
