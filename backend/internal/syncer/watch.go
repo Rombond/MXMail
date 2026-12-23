@@ -15,9 +15,15 @@ const (
 	maxRetry       = 5 * time.Minute
 )
 
-// Watcher keeps a connection to the MXRoute mailbox and calls onMail when mail is there. onReady
+// IMAP IDLE follows one folder per connection. The spam folders count too: a sign-in code that lands
+// there must not wait for the interval sync. Mail filters at MXRoute use either name.
+var watched = []string{inbox, "INBOX.spam", "Junk"}
+
+const inbox = "INBOX"
+
+// Watcher keeps a connection to one folder of the MXRoute mailbox and calls onMail when mail is there. onReady
 // means the watch is live. It returns when the connection ends.
-type Watcher func(ctx context.Context, address, password string, onReady, onMail func()) error
+type Watcher func(ctx context.Context, address, password, folder string, onReady, onMail func()) error
 
 // Watching tells if new mail of this mailbox is announced right away.
 func (s *Syncer) Watching(address string) bool {
@@ -39,13 +45,13 @@ func (s *Syncer) setReady(address string, on bool) {
 	}
 }
 
-// WatchAll keeps one watch per synced mailbox, following creations, pauses and deletions. The interval
-// sync still runs: it covers the spam folder and broken connections.
+// WatchAll keeps one watch per folder of each synced mailbox, following creations, pauses and deletions. The interval
+// sync still runs: it covers the other folders and broken connections.
 func (s *Syncer) WatchAll(ctx context.Context) {
 	if s.Interval <= 0 || s.Watch == nil {
 		return
 	}
-	type key struct{ address, password string }
+	type key struct{ address, password, folder string }
 	running := map[key]context.CancelFunc{}
 	for {
 		boxes, err := s.Store.Mailboxes(ctx)
@@ -53,7 +59,9 @@ func (s *Syncer) WatchAll(ctx context.Context) {
 			wanted := map[key]bool{}
 			for _, m := range boxes {
 				if syncable(m) {
-					wanted[key{m.Address, m.UpstreamPassword}] = true
+					for _, f := range watched {
+						wanted[key{m.Address, m.UpstreamPassword, f}] = true
+					}
 				}
 			}
 			for k, stop := range running {
@@ -66,7 +74,7 @@ func (s *Syncer) WatchAll(ctx context.Context) {
 				if running[k] == nil {
 					c, stop := context.WithCancel(ctx)
 					running[k] = stop
-					go s.watchOne(c, k.address, k.password)
+					go s.watchOne(c, k.address, k.password, k.folder)
 				}
 			}
 		} else if ctx.Err() == nil {
@@ -83,12 +91,17 @@ func (s *Syncer) WatchAll(ctx context.Context) {
 	}
 }
 
-func (s *Syncer) watchOne(ctx context.Context, address, password string) {
+func (s *Syncer) watchOne(ctx context.Context, address, password, folder string) {
 	wait := minRetry
 	for ctx.Err() == nil {
 		start := time.Now()
-		err := s.Watch(ctx, address, password, func() { s.setReady(address, true) }, func() { _ = s.One(ctx, address, false) })
-		s.setReady(address, false)
+		ready := func(on bool) {
+			if folder == inbox { // the state shown in the admin
+				s.setReady(address, on)
+			}
+		}
+		err := s.Watch(ctx, address, password, folder, func() { ready(true) }, func() { _ = s.One(ctx, address, false) })
+		ready(false)
 		if ctx.Err() != nil {
 			return
 		}
@@ -98,7 +111,11 @@ func (s *Syncer) watchOne(ctx context.Context, address, password string) {
 		if errors.Is(err, imap.ErrLogin) {
 			wait = maxRetry // do not hammer MXRoute with a wrong password
 		}
-		slog.Warn("watch stopped, retrying", "mailbox", address, "err", err, "in", wait.String())
+		level := slog.LevelWarn
+		if folder != inbox && errors.Is(err, imap.ErrNoFolder) {
+			wait, level = maxRetry, slog.LevelDebug // created by MXRoute with the first spam
+		}
+		slog.Log(ctx, level, "watch stopped, retrying", "mailbox", address, "folder", folder, "err", err, "in", wait.String())
 		select {
 		case <-ctx.Done():
 		case <-time.After(wait):

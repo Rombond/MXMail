@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -87,7 +88,7 @@ type base struct {
 }
 
 func open() (*base, error) {
-	key, err := secretFile("MX_API_KEY_FILE", "/run/secrets/mxroute-api-key")
+	key, err := secret("MX_API_KEY", "/run/secrets/mxroute-api-key")
 	if err != nil {
 		return nil, err
 	}
@@ -101,11 +102,12 @@ func open() (*base, error) {
 	if server == "" || user == "" || len(domains) == 0 {
 		return nil, errors.New("MX_HOST, MX_USERNAME and MX_DOMAINS are required")
 	}
-	master, err := secretFile("MASTER_PASSWORD_FILE", "/run/secrets/master-pass")
+	db := env("DB_PATH", "/data/mail.db")
+	master, err := masterPassword(filepath.Dir(db))
 	if err != nil {
 		return nil, err
 	}
-	st, err := store.Open(env("DB_PATH", "/data/mail.db"))
+	st, err := store.Open(db)
 	if err != nil {
 		return nil, err
 	}
@@ -114,18 +116,24 @@ func open() (*base, error) {
 }
 
 func run() error {
+	password, err := secret("ADMIN_PASSWORD", "/run/secrets/admin-pass")
+	if err != nil {
+		return err
+	}
+	if password == "change-me" {
+		return errors.New("ADMIN_PASSWORD is still the example: choose your own")
+	}
 	b, err := open()
 	if err != nil {
 		return err
 	}
 	defer b.st.Close()
-	server, domains, dovecot, master, st := b.server, b.domains, b.dovecot, b.master, b.st
-	password, err := secretFile("ADMIN_PASSWORD_FILE", "/run/secrets/admin-pass")
-	if err != nil {
+	if err := prepare(filepath.Dir(env("DB_PATH", "/data/mail.db")), env("PUBLIC_HOST", "localhost"), b.master); err != nil {
 		return err
 	}
-	ssoSecret := ""
-	if os.Getenv("SSO_SECRET_FILE") != "" {
+	server, domains, dovecot, master, st := b.server, b.domains, b.dovecot, b.master, b.st
+	ssoSecret := strings.TrimSpace(os.Getenv("SSO_SECRET"))
+	if ssoSecret == "" && os.Getenv("SSO_SECRET_FILE") != "" {
 		if ssoSecret, err = secretFile("SSO_SECRET_FILE", ""); err != nil {
 			return err
 		}
@@ -144,13 +152,13 @@ func run() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	sy := &syncer.Syncer{Store: st, Interval: interval, Move: syncer.Imapsync(server, dovecot, master), Watch: func(ctx context.Context, address, password string, onReady, onMail func()) error {
+	sy := &syncer.Syncer{Store: st, Interval: interval, Move: syncer.Imapsync(server, dovecot, master), Watch: func(ctx context.Context, address, password, folder string, onReady, onMail func()) error {
 		c, err := imap.Login(ctx, server, &tls.Config{MinVersion: tls.VersionTLS12}, address, password)
 		if err != nil {
 			return err
 		}
 		defer c.Close()
-		return c.Watch(ctx, 10*time.Minute, onReady, onMail)
+		return c.Watch(ctx, folder, 10*time.Minute, onReady, onMail)
 	}}
 	boxes := &mailboxes.Service{Store: st, MX: b.mx, Domains: domains, Sync: func(ctx context.Context, a string) error { return sy.One(ctx, a, true) }}
 
