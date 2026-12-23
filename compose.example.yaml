@@ -1,0 +1,45 @@
+services:
+  mxmail:
+    image: ghcr.io/rombond/mxmail:latest
+    container_name: mxmail
+    restart: unless-stopped
+    ports:
+      - "8086:8080" # web admin
+    environment:
+      MX_HOST: "yourserver.mxrouting.net" # your MXRoute server
+      MX_USERNAME: "youruser" # your DirectAdmin username
+      MX_API_KEY: "your-key" # DirectAdmin > Login Keys. Write $$ for each $
+      MX_DOMAINS: "example.com" # several: "example.com,example.org"
+      PUBLIC_HOST: "mail.example.com" # name of this server, used by your mail apps
+      ADMIN_PASSWORD: "change-me" # to sign in to the web admin
+    volumes:
+      - ./data:/data
+
+  dovecot:
+    image: ghcr.io/rombond/mxmail-dovecot:latest
+    container_name: mxmail-dovecot
+    restart: unless-stopped
+    ports:
+      - "993:993" # IMAP
+    volumes:
+      - ./data:/data:ro
+      - ./mail:/srv/vmail # your mail
+      # - /path/to/fullchain.pem:/tls/cert.pem:ro
+      # - /path/to/privkey.pem:/tls/key.pem:ro
+
+  postfix:
+    image: ghcr.io/rombond/mxmail-postfix:latest
+    container_name: mxmail-postfix
+    restart: unless-stopped
+    ports:
+      - "587:587" # SMTP
+    environment:
+      MX_HOST: "yourserver.mxrouting.net" # same as above
+    volumes:
+      - ./data:/data:ro
+      - spool:/var/spool/postfix # mail waiting to be sent
+      # - /path/to/fullchain.pem:/tls/cert.pem:ro
+      # - /path/to/privkey.pem:/tls/key.pem:ro
+
+volumes:
+  spool:
