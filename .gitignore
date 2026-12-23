@@ -13,4 +13,3 @@ frontend/build/
 frontend/.svelte-kit/
 backend/internal/web/dist/*
 !backend/internal/web/dist/.gitkeep
-deploy/data/
