@@ -32,7 +32,7 @@ func TestWatch(t *testing.T) {
 			}
 			tag, cmd, _ := strings.Cut(strings.TrimSpace(line), " ")
 			switch {
-			case strings.HasPrefix(cmd, "SELECT"):
+			case cmd == `SELECT "INBOX.spam"`:
 				_, _ = sv.Write([]byte("* 1 EXISTS\r\n" + tag + " OK\r\n"))
 			case cmd == "IDLE":
 				_, _ = sv.Write([]byte("+ idling\r\n"))
@@ -55,7 +55,7 @@ func TestWatch(t *testing.T) {
 		cancel()
 	}()
 	time.AfterFunc(5*time.Second, cancel)
-	_ = c.Watch(ctx, 50*time.Millisecond, func() {}, func() { calls++ })
+	_ = c.Watch(ctx, "INBOX.spam", 50*time.Millisecond, func() {}, func() { calls++ })
 	if calls != 2 || len(idles) < 3 {
 		t.Fatalf("calls=%d idles=%d", calls, len(idles))
 	}

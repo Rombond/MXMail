@@ -72,7 +72,7 @@ The `mxmail` container turns unhealthy after 15 minutes of failed or late syncs.
 
 ## Collecting mail
 
-One connection per mailbox stays open to MXRoute (IMAP IDLE), so new mail is moved within seconds. A full sync also runs every `SYNC_INTERVAL` (5 min) for the spam folder and broken connections. The sync of a mailbox can be paused: its mail then waits at MXRoute.
+MXMail keeps connections open to MXRoute (IMAP IDLE) for the inbox and the spam folders, so new mail is moved within seconds, spam included. A full sync also runs every `SYNC_INTERVAL` (5 min) as a safety net, for other folders and broken connections. The sync of a mailbox can be paused: its mail then waits at MXRoute.
 
 App passwords are extra passwords for one mailbox, one per app or device. Each can be deleted on its own.
 

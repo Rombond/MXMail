@@ -14,7 +14,10 @@ import (
 	"time"
 )
 
-var ErrLogin = errors.New("login refused")
+var (
+	ErrLogin    = errors.New("login refused")
+	ErrNoFolder = errors.New("folder refused")
+)
 
 type Client struct {
 	conn net.Conn
@@ -102,18 +105,18 @@ func sum(lines []string) (u Usage) {
 	return u
 }
 
-// Watch opens INBOX and calls onMail when it holds or receives messages, until ctx ends or the
+// Watch opens a folder and calls onMail when it holds or receives messages, until ctx ends or the
 // connection fails. The server announces new mail itself (IMAP IDLE), so nothing is polled.
 // onMail runs on this goroutine: what arrives meanwhile is announced when it returns.
-func (c *Client) Watch(ctx context.Context, renew time.Duration, onReady, onMail func()) error {
+func (c *Client) Watch(ctx context.Context, folder string, renew time.Duration, onReady, onMail func()) error {
 	stop := context.AfterFunc(ctx, func() { c.conn.Close() })
 	defer stop()
-	lines, ok, err := c.command("SELECT INBOX")
+	lines, ok, err := c.command(fmt.Sprintf(`SELECT "%s"`, quoter.Replace(folder)))
 	if err != nil {
 		return err
 	}
 	if !ok {
-		return errors.New("SELECT INBOX refused")
+		return ErrNoFolder
 	}
 	count := 0
 	for _, l := range lines {

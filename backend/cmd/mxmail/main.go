@@ -144,13 +144,13 @@ func run() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	sy := &syncer.Syncer{Store: st, Interval: interval, Move: syncer.Imapsync(server, dovecot, master), Watch: func(ctx context.Context, address, password string, onReady, onMail func()) error {
+	sy := &syncer.Syncer{Store: st, Interval: interval, Move: syncer.Imapsync(server, dovecot, master), Watch: func(ctx context.Context, address, password, folder string, onReady, onMail func()) error {
 		c, err := imap.Login(ctx, server, &tls.Config{MinVersion: tls.VersionTLS12}, address, password)
 		if err != nil {
 			return err
 		}
 		defer c.Close()
-		return c.Watch(ctx, 10*time.Minute, onReady, onMail)
+		return c.Watch(ctx, folder, 10*time.Minute, onReady, onMail)
 	}}
 	boxes := &mailboxes.Service{Store: st, MX: b.mx, Domains: domains, Sync: func(ctx context.Context, a string) error { return sy.One(ctx, a, true) }}
 
