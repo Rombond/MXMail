@@ -9,6 +9,6 @@ Off by default. Set `METRICS_TOKEN` under `environment` of `mxmail` (make one wi
         static_configs:
           - targets: ["192.168.1.10:8086"]
 
-They cover mailboxes (status, quota, last sync, messages and size stored here) and the Postfix queue (`mxmail_postfix_queue_messages`, `mxmail_postfix_queue_oldest_seconds`). A scrape never calls MXRoute.
+They cover the running version (`mxmail_build_info`), mailboxes (status, quota, last sync, messages and size stored here) and the Postfix queue (`mxmail_postfix_queue_messages`, `mxmail_postfix_queue_oldest_seconds`). A scrape never calls MXRoute.
 
 The queue is read from the container named `postfix`, on port 10026. If you renamed that service, set `POSTFIX_HOST`. Never publish port 10026: it lists senders and recipients.
