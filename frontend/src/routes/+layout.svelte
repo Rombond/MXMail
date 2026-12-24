@@ -22,6 +22,7 @@
 		{ href: '/', label: 'nav.dashboard' },
 		{ href: '/mailboxes', label: 'nav.mailboxes' },
 		{ href: '/aliases', label: 'nav.aliases' },
+		{ href: '/filters', label: 'nav.filters' },
 		{ href: '/sync', label: 'nav.sync' },
 		{ href: '/dns', label: 'nav.dns' },
 	] as const;

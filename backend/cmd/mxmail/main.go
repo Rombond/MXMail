@@ -21,14 +21,20 @@ import (
 
 	"github.com/Rombond/MXMail/backend/internal/api"
 	"github.com/Rombond/MXMail/backend/internal/auth"
+	"github.com/Rombond/MXMail/backend/internal/autoconfig"
 	"github.com/Rombond/MXMail/backend/internal/dnscheck"
 	"github.com/Rombond/MXMail/backend/internal/imap"
 	"github.com/Rombond/MXMail/backend/internal/mailboxes"
+	"github.com/Rombond/MXMail/backend/internal/metrics"
 	"github.com/Rombond/MXMail/backend/internal/mxroute"
+	"github.com/Rombond/MXMail/backend/internal/postfix"
 	"github.com/Rombond/MXMail/backend/internal/store"
 	"github.com/Rombond/MXMail/backend/internal/syncer"
 	"github.com/Rombond/MXMail/backend/internal/web"
 )
+
+// version is set by the Docker build.
+var version = "dev"
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "openapi" {
@@ -138,6 +144,12 @@ func run() error {
 			return err
 		}
 	}
+	metricsToken := strings.TrimSpace(os.Getenv("METRICS_TOKEN"))
+	if metricsToken == "" && os.Getenv("METRICS_TOKEN_FILE") != "" {
+		if metricsToken, err = secretFile("METRICS_TOKEN_FILE", ""); err != nil {
+			return err
+		}
+	}
 	interval, err := time.ParseDuration(env("SYNC_INTERVAL", "5m"))
 	if err != nil {
 		return fmt.Errorf("SYNC_INTERVAL: %w", err)
@@ -172,9 +184,14 @@ func run() error {
 		return c.Usage()
 	}
 
+	queueAddr := net.JoinHostPort(env("POSTFIX_HOST", "postfix"), "10026")
+	queue := func(ctx context.Context) ([]postfix.Message, error) { return postfix.Queue(ctx, queueAddr) }
+
 	r := chi.NewRouter()
 	r.Use(secureHeaders)
-	api.Register(r, api.Deps{Store: st, Auth: &auth.Service{Store: st, Password: password, ProxySecret: ssoSecret}, Boxes: boxes, Syncer: sy, MX: b.mx, Domains: domains, Usage: usage, Client: client, DNS: dnscheck.Public(env("DNS_SERVER", "1.1.1.1:53"))})
+	api.Register(r, api.Deps{Store: st, Auth: &auth.Service{Store: st, Password: password, ProxySecret: ssoSecret}, Boxes: boxes, Syncer: sy, MX: b.mx, Domains: domains, Usage: usage, Queue: queue, Client: client, DNS: dnscheck.Public(env("DNS_SERVER", "1.1.1.1:53"))})
+	r.Handle("/metrics", metrics.Source{Version: version, Token: metricsToken, Store: st, Usage: usage, Queue: queue})
+	autoconfig.Register(r, autoconfig.Settings{Host: client.Host, IMAPPort: client.IMAPPort, SMTPPort: client.SMTPPort, Domains: domains})
 	r.NotFound(web.Handler().ServeHTTP)
 
 	srv := &http.Server{Addr: env("LISTEN", ":8080"), Handler: http.NewCrossOriginProtection().Handler(r), ReadHeaderTimeout: 10 * time.Second}

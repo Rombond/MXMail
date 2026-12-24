@@ -16,7 +16,9 @@ RUN go mod download
 COPY backend/ ./
 COPY --from=frontend /app/frontend/build ./internal/web/dist
 ARG TARGETOS TARGETARCH
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /mxmail ./cmd/mxmail
+# Shown by the mxmail_build_info metric
+ARG VERSION=dev
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w -X main.version=$VERSION" -o /mxmail ./cmd/mxmail
 
 # 3) imapsync does the mail transfer. Its official image is amd64 only, but it is one Perl script that runs
 # anywhere: take the script from there and its libraries from Debian (list from imapsync's INSTALL.Debian).
