@@ -19,10 +19,11 @@ import (
 )
 
 type Source struct {
-	Token string // empty: metrics are off
-	Store *store.Store
-	Usage func(ctx context.Context, address string) (imap.Usage, error)
-	Queue func(ctx context.Context) ([]postfix.Message, error)
+	Version string
+	Token   string // empty: metrics are off
+	Store   *store.Store
+	Usage   func(ctx context.Context, address string) (imap.Usage, error)
+	Queue   func(ctx context.Context) ([]postfix.Message, error)
 }
 
 func (s Source) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -67,6 +68,8 @@ func (s Source) write(ctx context.Context, b *bytes.Buffer, boxes []store.Mailbo
 		return 0
 	}
 
+	head("mxmail_build_info", "Always 1, with the version of MXMail.")
+	fmt.Fprintf(b, "mxmail_build_info{version=%q} 1\n", s.Version)
 	count := map[string]int{}
 	for _, m := range boxes {
 		count[m.Status]++

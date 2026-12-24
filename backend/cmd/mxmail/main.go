@@ -33,6 +33,9 @@ import (
 	"github.com/Rombond/MXMail/backend/internal/web"
 )
 
+// version is set by the Docker build.
+var version = "dev"
+
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "openapi" {
 		spec, err := api.Register(chi.NewRouter(), api.Deps{}).OpenAPI().MarshalJSON()
@@ -187,7 +190,7 @@ func run() error {
 	r := chi.NewRouter()
 	r.Use(secureHeaders)
 	api.Register(r, api.Deps{Store: st, Auth: &auth.Service{Store: st, Password: password, ProxySecret: ssoSecret}, Boxes: boxes, Syncer: sy, MX: b.mx, Domains: domains, Usage: usage, Queue: queue, Client: client, DNS: dnscheck.Public(env("DNS_SERVER", "1.1.1.1:53"))})
-	r.Handle("/metrics", metrics.Source{Token: metricsToken, Store: st, Usage: usage, Queue: queue})
+	r.Handle("/metrics", metrics.Source{Version: version, Token: metricsToken, Store: st, Usage: usage, Queue: queue})
 	autoconfig.Register(r, autoconfig.Settings{Host: client.Host, IMAPPort: client.IMAPPort, SMTPPort: client.SMTPPort, Domains: domains})
 	r.NotFound(web.Handler().ServeHTTP)
 

@@ -23,7 +23,7 @@ func TestMetrics(t *testing.T) {
 		t.Fatal(err)
 	}
 	var queueErr error
-	s := Source{Store: st,
+	s := Source{Version: "1.2.3", Store: st,
 		Usage: func(context.Context, string) (imap.Usage, error) { return imap.Usage{Messages: 3, Bytes: 99}, nil },
 		Queue: func(context.Context) ([]postfix.Message, error) { return []postfix.Message{{ArrivedAt: 1}}, queueErr }}
 	get := func(auth string) (int, string) {
@@ -43,7 +43,7 @@ func TestMetrics(t *testing.T) {
 		}
 	}
 	code, body := get("Bearer secret")
-	for _, want := range []string{`mxmail_mailboxes{status="ready"} 1`, `mxmail_mailbox_quota_bytes{address="bob@example.com"} 2097152`, `mxmail_mailbox_used_bytes{address="bob@example.com"} 99`, "mxmail_postfix_queue_messages 1\n", "mxmail_postfix_up 1"} {
+	for _, want := range []string{`mxmail_build_info{version="1.2.3"} 1`, `mxmail_mailboxes{status="ready"} 1`, `mxmail_mailbox_quota_bytes{address="bob@example.com"} 2097152`, `mxmail_mailbox_used_bytes{address="bob@example.com"} 99`, "mxmail_postfix_queue_messages 1\n", "mxmail_postfix_up 1"} {
 		if code != 200 || !strings.Contains(body, want) {
 			t.Errorf("no %q in\n%s", want, body)
 		}
