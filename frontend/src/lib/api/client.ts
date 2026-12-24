@@ -22,6 +22,7 @@ export class ApiError extends Error {
 export function errorText(e: unknown): string {
 	const key = e instanceof ApiError ? `error.${e.code}` : '';
 	if (hasKey(key)) return t(key, { detail: (e as ApiError).message });
+	if (e instanceof TypeError) return t('error.network'); // what fetch throws when there is no answer
 	return e instanceof Error ? e.message : String(e);
 }
 

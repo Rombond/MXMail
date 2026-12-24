@@ -13,8 +13,12 @@ For each mail domain, point `autoconfig` and `autodiscover` to your reverse prox
 
     autoconfig.example.com, autodiscover.example.com {
         @setup path /mail/config-v1.1.xml /autodiscover/autodiscover.xml /Autodiscover/Autodiscover.xml
-        reverse_proxy @setup 192.168.1.10:8086
-        respond 404
+        handle @setup {
+            reverse_proxy 192.168.1.10:8086
+        }
+        handle {
+            respond 404
+        }
     }
 
 The answer holds `PUBLIC_HOST` and the ports (`PUBLIC_IMAP_PORT`, `PUBLIC_SMTP_PORT`), only for the domains in `MX_DOMAINS`. It never says whether a mailbox exists.
