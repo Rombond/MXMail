@@ -4,7 +4,7 @@
 	import SimpleSelect from '$lib/components/ui/simple-select.svelte';
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import { api, errorText, unwrap, type Schemas } from '$lib/api/client';
-	import { dateTime, number, size, t } from '$lib/i18n/index.svelte';
+	import { dateTime, number, seconds, size, t } from '$lib/i18n/index.svelte';
 	import { toast } from '$lib/toast.svelte';
 
 	const MB = 1024 * 1024;
@@ -32,7 +32,7 @@
 	<Skeleton class="mt-6 h-40 w-full" />
 {:else}
 	<p class="text-sm text-muted-foreground">
-		{overview.syncInterval ? t('sync.every', { minutes: Math.round(overview.syncInterval / 6) / 10 }) : t('sync.manual')}
+		{overview.syncInterval ? t('sync.every', { minutes: number(Math.round(overview.syncInterval / 6) / 10) }) : t('sync.manual')}
 	</p>
 	{#if overview.quotaLimit}
 		<p class="text-sm text-muted-foreground">{t('sync.quota', { used: size(overview.quotaUsed / MB), limit: size(overview.quotaLimit / MB) })}</p>
@@ -68,8 +68,8 @@
 						<tr>
 							<td class="px-4 py-2 whitespace-nowrap">{dateTime(r.startedAt)}</td>
 							<td class="px-4 py-2">{r.mailbox}</td>
-							<td class="px-4 py-2 text-right tabular-nums">{r.moved}</td>
-							<td class="px-4 py-2 text-right tabular-nums">{r.duration} s</td>
+							<td class="px-4 py-2 text-right tabular-nums">{number(r.moved)}</td>
+							<td class="px-4 py-2 text-right tabular-nums">{seconds(r.duration)}</td>
 							<td class={['px-4 py-2', r.error && 'text-destructive']}>{r.error || t('sync.ok')}</td>
 						</tr>
 					{/each}

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import MailIcon from '@lucide/svelte/icons/mail';
+	import LanguageMenu from '$lib/components/language-menu.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
 	import { errorText } from '$lib/api/client';
@@ -25,6 +26,7 @@
 </script>
 
 <main class="flex min-h-svh items-center justify-center px-4">
+	<div class="absolute top-3 right-3"><LanguageMenu /></div>
 	<form class="grid w-full max-w-xs gap-4" onsubmit={submit}>
 		<h1 class="flex items-center gap-2 text-xl font-semibold"><MailIcon class="size-6" /> MXMail</h1>
 		<label class="grid gap-1.5 text-sm">

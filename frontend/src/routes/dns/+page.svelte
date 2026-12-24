@@ -28,7 +28,7 @@
 
 <div class="mb-6 flex flex-wrap items-start justify-between gap-3">
 	<div>
-		<h1 class="text-xl font-semibold">DNS</h1>
+		<h1 class="text-xl font-semibold">{t('nav.dns')}</h1>
 		<p class="text-sm text-muted-foreground">{t('dns.subtitle')}</p>
 	</div>
 	<Button variant="outline" disabled={busy} onclick={load}><RefreshIcon class={busy ? 'animate-spin' : ''} /> {t('dns.refresh')}</Button>

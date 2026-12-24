@@ -1,6 +1,6 @@
 # Development
 
-`backend/` is the Go server, `frontend/` the Svelte app, `locales/` the texts. `make test` runs the checks. After an API change, `make generate` rebuilds the TypeScript types.
+`backend/` is the Go server, `frontend/` the Svelte app, `locales/` the texts (see [Translating](translating.md); new texts go in English and French). `make test` runs the checks. After an API change, `make generate` rebuilds the TypeScript types.
 
 To build and run it on your computer, from the root of the repository. Ports are open on 127.0.0.1 only: admin 8085, IMAP 1993, SMTP 1587. Never handle the same mailbox here and on a server: both would empty it at MXRoute.
 
