@@ -27,11 +27,11 @@ type DomainFilters struct {
 	Error    string            `json:"error"`
 }
 
-type domainPath struct {
+type DomainPath struct {
 	Domain string `path:"domain" maxLength:"253"`
 }
-type listPath struct {
-	domainPath
+type ListPath struct {
+	DomainPath
 	List string `path:"list" enum:"allowed,blocked"`
 }
 
@@ -81,7 +81,7 @@ func registerFilters(api huma.API, d Deps) {
 		return &body[[]DomainFilters]{out}, nil
 	})
 	huma.Put(api, "/filters/{domain}/catch-all", func(ctx context.Context, in *struct {
-		domainPath
+		DomainPath
 		Body mxroute.CatchAll
 	}) (*struct{}, error) {
 		if err := known(in.Domain); err != nil {
@@ -96,7 +96,7 @@ func registerFilters(api huma.API, d Deps) {
 		return nil, fail(d.MX.SetCatchAll(ctx, in.Domain, v))
 	})
 	huma.Put(api, "/filters/{domain}/spam-score", func(ctx context.Context, in *struct {
-		domainPath
+		DomainPath
 		Body struct {
 			Score int `json:"score" minimum:"1" maximum:"50"`
 		}
@@ -107,7 +107,7 @@ func registerFilters(api huma.API, d Deps) {
 		return nil, fail(d.MX.SetSpamScore(ctx, in.Domain, in.Body.Score))
 	})
 	huma.Post(api, "/filters/{domain}/{list}", func(ctx context.Context, in *struct {
-		listPath
+		ListPath
 		Body struct {
 			Entry string `json:"entry" maxLength:"254"`
 		}
@@ -125,7 +125,7 @@ func registerFilters(api huma.API, d Deps) {
 		return nil, fail(err)
 	})
 	huma.Delete(api, "/filters/{domain}/{list}/{entry}", func(ctx context.Context, in *struct {
-		listPath
+		ListPath
 		Entry string `path:"entry" maxLength:"254"`
 	}) (*struct{}, error) {
 		if err := known(in.Domain); err != nil {

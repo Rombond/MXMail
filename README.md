@@ -113,6 +113,8 @@ To update: `docker compose pull && docker compose up -d`.
 
 - [Moving from Mailcow](docs/mailcow.md)
 - [Single sign-on for the admin](docs/single-sign-on.md)
+- [Automatic setup of mail apps](docs/autoconfig.md)
+- [Prometheus metrics](docs/metrics.md)
 - [Development, branches and releases](docs/development.md)
 
 ## Good to know
@@ -121,7 +123,9 @@ MXMail keeps connections open to MXRoute (IMAP IDLE) for the inbox and the spam 
 
 App passwords are extra passwords for one mailbox, one per app or device. Each can be deleted on its own.
 
-Forwards (mail sent on to other addresses) stay at MXRoute, which does the forwarding. The Aliases page lists, creates, edits and deletes them, including those made in the MXRoute panel.
+Forwards (mail sent on to other addresses) stay at MXRoute, which does the forwarding. The Aliases page lists, creates, edits and deletes them, including those made in the MXRoute panel. A forward to a mailbox handled here can be turned into an alias, so that the mailbox can also send as it.
+
+The Filters page sets what MXRoute does before mail gets here: unknown addresses (catch-all), spam score, allowed and blocked senders. The Sync page shows mail still waiting to be sent.
 
 ## Known limits
 

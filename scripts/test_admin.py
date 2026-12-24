@@ -20,6 +20,15 @@ adm = Admin(); before = upstream(); assert "mxmail-test" not in before[0] and no
 p1, p2 = secrets.token_urlsafe(15), secrets.token_urlsafe(15)
 s, d = adm("POST", "/mailboxes", {"address": "x@not-allowed.example", "password": p1, "quotaMb": 50}); check("other domain refused", d == "invalid_address", d)
 s, d = adm("POST", "/mailboxes", {"address": ADDR, "password": p1, "quotaMb": 50}); check("existing address refused", d in ("exists", "exists_upstream"), d)
+# Filters: a throwaway sender is added then removed; the live settings are only written back unchanged.
+filters = lambda: next(f for f in adm("GET", "/filters")[1] if f["domain"] == DOMAIN)
+f0, E = filters(), "mxmail-test@example.com"; check("read filters", not f0["error"], f0["error"])
+for l in ("allowed", "blocked"):
+    s, d = adm("POST", f"/filters/{DOMAIN}/{l}", {"entry": E}); check(f"add to {l}", E in filters()["spam"][l], (s, d))
+    s, d = adm("DELETE", f"/filters/{DOMAIN}/{l}/{E}"); check(f"remove from {l}", E not in filters()["spam"][l], (s, d))
+s, d = adm("PUT", f"/filters/{DOMAIN}/spam-score", {"score": f0["spam"]["score"]}); check("write spam score", s < 300, (s, d))
+s, d = adm("PUT", f"/filters/{DOMAIN}/catch-all", f0["catchAll"]); check("write catch-all", s < 300, (s, d))
+check("filters back to their initial state", filters() == f0, filters())
 made = alias = fwd = False
 try:
     s, d = adm("POST", "/mailboxes", {"address": U, "password": p1, "quotaMb": 50}); made = s < 300; check("create mailbox", made, (s, d))
@@ -28,6 +37,8 @@ try:
     s, d = adm("DELETE", f"/mailboxes/{U}?upstream=true"); check("delete refused while it has an alias", d == "has_aliases", (s, d))
     dest = lambda: next((f["destinations"] for f in adm("GET", "/aliases")[1]["forwards"] if f["address"] == F), None)
     s, d = adm("POST", "/forwards", {"address": F, "destinations": [U]}); fwd = s < 300; check("create forward", dest() == [U], (s, d))
+    s, d = adm("POST", f"/forwards/{F}/alias"); check("forward turned into an alias", s < 300 and dest() is None and "mxmail-forward" in upstream()[1], (s, d))
+    if s < 300: adm("DELETE", f"/aliases/{F}"); adm("POST", "/forwards", {"address": F, "destinations": [U]})
     s, d = adm("PUT", f"/forwards/{F}", {"destinations": [U, ADDR]}); check("change forward", sorted(dest() or []) == sorted([U, ADDR]), (s, d))
     try: sent = send(A, p1); check("submission accepted, sending as the alias", True)
     except smtplib.SMTPException as e: sent = None; check("submission accepted, sending as the alias", False, e)

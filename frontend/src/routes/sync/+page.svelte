@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import MailQueue from '$lib/components/mail-queue.svelte';
 	import SimpleSelect from '$lib/components/ui/simple-select.svelte';
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import { api, errorText, unwrap, type Schemas } from '$lib/api/client';
@@ -10,6 +11,8 @@
 	let runs = $state.raw<Schemas['SyncRun'][]>();
 	let overview = $state.raw<Schemas['Overview']>();
 
+	let queue = $state.raw<Schemas['Queue']>();
+
 	let mailbox = $state('');
 	let errorsOnly = $state(false);
 	const addresses = $derived([...new Set(runs?.map((r) => r.mailbox))].sort());
@@ -17,7 +20,7 @@
 
 	onMount(async () => {
 		try {
-			[runs, overview] = await Promise.all([unwrap(api.GET('/sync-runs')), unwrap(api.GET('/overview'))]);
+			[runs, overview, queue] = await Promise.all([unwrap(api.GET('/sync-runs')), unwrap(api.GET('/overview')), unwrap(api.GET('/queue'))]);
 		} catch (e) {
 			toast.error(errorText(e));
 		}
@@ -34,10 +37,12 @@
 	{#if overview.quotaLimit}
 		<p class="text-sm text-muted-foreground">{t('sync.quota', { used: size(overview.quotaUsed / MB), limit: size(overview.quotaLimit / MB) })}</p>
 	{/if}
+	{#if queue}<MailQueue {queue} />{/if}
+	<h2 class="font-medium">{t('sync.history')}</h2>
 	{#if !runs.length}
-		<p class="mt-6 rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">{t('sync.empty')}</p>
+		<p class="mt-3 rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">{t('sync.empty')}</p>
 	{:else}
-		<div class="mt-6 mb-3 flex flex-wrap items-center gap-4">
+		<div class="my-3 flex flex-wrap items-center gap-4">
 			<SimpleSelect
 				label={t('sync.mailbox')}
 				value={mailbox}

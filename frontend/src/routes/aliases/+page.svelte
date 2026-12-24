@@ -86,7 +86,7 @@
 			{/each}
 		</ul>
 	{/if}
-	<Forwards forwards={list.forwards} {domains} available={!list.upstreamError} reload={load} />
+	<Forwards forwards={list.forwards} {targets} {domains} available={!list.upstreamError} reload={load} />
 {/if}
 
 {#if creating}

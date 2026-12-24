@@ -879,7 +879,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                domain: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -910,7 +912,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                domain: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -941,7 +945,10 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                domain: string;
+                list: "allowed" | "blocked";
+            };
             cookie?: never;
         };
         requestBody: {
@@ -973,6 +980,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                domain: string;
+                list: "allowed" | "blocked";
                 entry: string;
             };
             cookie?: never;
