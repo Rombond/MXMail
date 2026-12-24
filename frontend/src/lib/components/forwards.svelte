@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Forwards live only at MXRoute: `reload` reads them again after each change.
 	import ArrowIcon from '@lucide/svelte/icons/arrow-right';
+	import AtSignIcon from '@lucide/svelte/icons/at-sign';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import TrashIcon from '@lucide/svelte/icons/trash-2';
@@ -11,9 +12,9 @@
 	import { t } from '$lib/i18n/index.svelte';
 	import { toast } from '$lib/toast.svelte';
 
-	let { forwards, domains, available, reload }: { forwards: Schemas['Forward'][]; domains: string[]; available: boolean; reload: () => Promise<void> } = $props();
+	let { forwards, targets, domains, available, reload }: { targets: string[]; forwards: Schemas['Forward'][]; domains: string[]; available: boolean; reload: () => Promise<void> } = $props();
 
-	let dialog = $state<'' | 'create' | 'edit' | 'delete'>('');
+	let dialog = $state<'' | 'create' | 'edit' | 'delete' | 'convert'>('');
 	let address = $state('');
 	let local = $state('');
 	let domain = $state('');
@@ -46,6 +47,12 @@
 		await reload();
 	}
 
+	async function convert() {
+		await expectOk(api.POST('/forwards/{address}/alias', { params: { path: { address } } }));
+		toast.success(t('forward.converted', { address }));
+		await reload();
+	}
+
 	async function remove() {
 		await expectOk(api.DELETE('/forwards/{address}', { params: { path: { address } } }));
 		toast.success(t('forward.deleted', { address }));
@@ -70,6 +77,19 @@
 						<ArrowIcon class="size-4 text-muted-foreground" aria-label={t('forward.target')} />
 						<span class="break-all text-muted-foreground">{f.destinations.join(', ')}</span>
 					</p>
+					{#if f.destinations.length === 1 && targets.includes(f.destinations[0].toLowerCase())}
+						<Button
+							variant="ghost"
+							size="icon"
+							title={t('forward.convert')}
+							aria-label="{t('forward.convert')}: {f.address}"
+							onclick={() => {
+								address = f.address;
+								destinations = f.destinations[0];
+								dialog = 'convert';
+							}}><AtSignIcon /></Button
+						>
+					{/if}
 					<Button variant="ghost" size="icon" aria-label="{t('box.edit')} {f.address}" onclick={() => edit(f)}><PencilIcon /></Button>
 					<Button
 						variant="ghost"
@@ -88,7 +108,9 @@
 	{/if}
 </section>
 
-{#if dialog === 'delete'}
+{#if dialog === 'convert'}
+	<FormDialog title={t('forward.convert')} description={t('forward.convert_help', { address, mailbox: destinations })} submit={t('forward.convert')} action={convert} onclose={close} />
+{:else if dialog === 'delete'}
 	<FormDialog title={t('common.delete')} description={t('forward.delete_confirm', { address })} submit={t('common.delete')} destructive action={remove} onclose={close} />
 {:else if dialog}
 	<FormDialog title={dialog === 'create' ? t('forward.new') : address} submit={dialog === 'create' ? t('common.create') : t('common.save')} action={save} onclose={close}>

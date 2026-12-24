@@ -210,3 +210,59 @@ func (c *Client) CheckLogin(ctx context.Context, address, password string) error
 	s.Close()
 	return nil
 }
+
+// CatchAll says what happens to mail for an address that does not exist.
+type CatchAll struct {
+	Type    string `json:"type" enum:"fail,blackhole,address"`
+	Address string `json:"address,omitempty" doc:"Only with the type address"`
+}
+
+// The two spam lists of a domain, as MXRoute names them.
+const (
+	Whitelist = "whitelist"
+	Blacklist = "blacklist"
+)
+
+func (c *Client) domain(ctx context.Context, method, domain, path string, body, out any) error {
+	if !slices.Contains(c.Domains, domain) {
+		return ErrForbidden
+	}
+	return c.do(ctx, method, "/domains/"+url.PathEscape(domain)+path, body, out)
+}
+
+func (c *Client) CatchAll(ctx context.Context, domain string) (out CatchAll, err error) {
+	err = c.domain(ctx, http.MethodGet, domain, "/catch-all", nil, &out)
+	return out, err
+}
+
+func (c *Client) SetCatchAll(ctx context.Context, domain string, v CatchAll) error {
+	return c.domain(ctx, http.MethodPatch, domain, "/catch-all", v, nil)
+}
+
+type spamSettings struct {
+	HighScore int `json:"high_score"`
+}
+
+// SpamScore is the score from which MXRoute deletes a message.
+func (c *Client) SpamScore(ctx context.Context, domain string) (int, error) {
+	var out spamSettings
+	err := c.domain(ctx, http.MethodGet, domain, "/spam/settings", nil, &out)
+	return out.HighScore, err
+}
+
+func (c *Client) SetSpamScore(ctx context.Context, domain string, score int) error {
+	return c.domain(ctx, http.MethodPatch, domain, "/spam/settings", spamSettings{score}, nil)
+}
+
+func (c *Client) SpamList(ctx context.Context, domain, list string) (out []string, err error) {
+	err = c.domain(ctx, http.MethodGet, domain, "/spam/"+list, nil, &out)
+	return out, err
+}
+
+func (c *Client) AddSpamEntry(ctx context.Context, domain, list, entry string) error {
+	return c.domain(ctx, http.MethodPost, domain, "/spam/"+list, map[string]string{"entry": entry}, nil)
+}
+
+func (c *Client) DeleteSpamEntry(ctx context.Context, domain, list, entry string) error {
+	return c.domain(ctx, http.MethodDelete, domain, "/spam/"+list+"/"+url.PathEscape(entry), nil, nil)
+}

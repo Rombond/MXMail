@@ -11,24 +11,25 @@
 	import { Button } from '$lib/components/ui/button';
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import { api, errorText, expectOk, unwrap, type Schemas } from '$lib/api/client';
-	import { problems } from '$lib/health';
+	import { problems, queueProblems } from '$lib/health';
 	import { dateTime, day, number, size, t } from '$lib/i18n/index.svelte';
 	import { toast } from '$lib/toast.svelte';
 
 	const MB = 1024 * 1024;
 	const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-	type Data = { list: Schemas['MailboxList']; overview: Schemas['Overview']; days: Schemas['Day'][]; runs: Schemas['SyncRun'][] };
+	type Data = { list: Schemas['MailboxList']; overview: Schemas['Overview']; days: Schemas['Day'][]; runs: Schemas['SyncRun'][]; queue: Schemas['Queue'] };
 	let data = $state.raw<Data>();
 	let dnsIssues = $state.raw<string[]>([]);
 
 	async function load() {
-		const [list, overview, days, runs] = await Promise.all([
+		const [list, overview, days, runs, queue] = await Promise.all([
 			unwrap(api.GET('/mailboxes')),
 			unwrap(api.GET('/overview')),
 			unwrap(api.GET('/daily', { params: { query: { tz } } })),
 			unwrap(api.GET('/sync-runs')),
+			unwrap(api.GET('/queue')),
 		]);
-		data = { list, overview, days, runs };
+		data = { list, overview, days, runs, queue };
 	}
 
 	onMount(() => {
@@ -57,9 +58,9 @@
 {#if !data}
 	<Skeleton class="h-96 w-full" />
 {:else}
-	{const { list, overview, days, runs } = $derived(data)}
+	{const { list, overview, days, runs, queue } = $derived(data)}
 	{const boxes = $derived(list.mailboxes)}
-	{const issues = $derived([...problems(list, overview), ...dnsIssues])}
+	{const issues = $derived([...problems(list, overview), ...queueProblems(queue), ...dnsIssues])}
 	{const week = $derived(sum(days.slice(-7).map((d) => d.moved)))}
 	{const before = $derived(sum(days.slice(-14, -7).map((d) => d.moved)))}
 	{const recent = $derived(runs.filter((r) => r.moved || r.error).slice(0, 5))}

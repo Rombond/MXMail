@@ -53,3 +53,30 @@ func TestDestinations(t *testing.T) {
 		want(t, err, nil)
 	}
 }
+
+func TestConvertForward(t *testing.T) {
+	s, mx, ctx := setup(t)
+	const info = "info@example.com"
+	want(t, s.Create(ctx, addr, pw, 50), nil)
+	for _, bad := range [][]string{{"a@other.com"}, {addr, "a@other.com"}, {":fail:"}} {
+		mx.fwd[info] = bad
+		want(t, s.ConvertForward(ctx, info), ErrNotConvertible)
+	}
+	mx.fwd[info] = []string{addr}
+	mx.boxes[info] = "x" // also a mailbox at MXRoute
+	want(t, s.ConvertForward(ctx, info), ErrExists)
+	delete(mx.boxes, info)
+	want(t, s.ConvertForward(ctx, info), nil)
+	if a, _ := s.Store.Aliases(ctx); len(a) != 1 || a[0].Address != info || a[0].Mailbox != addr || len(mx.fwd[info]) != 1 {
+		t.Fatal(a, mx.fwd)
+	}
+	want(t, s.ConvertForward(ctx, info), store.ErrNotFound)
+}
+
+func TestSpamEntry(t *testing.T) {
+	for entry, ok := range map[string]bool{"*@trusted.com": true, "a+b@x.org": true, "": false, "..": false, "*": false, "a/b": false, "a b": false} {
+		if ValidSpamEntry(entry) != ok {
+			t.Errorf("%q: want %v", entry, ok)
+		}
+	}
+}

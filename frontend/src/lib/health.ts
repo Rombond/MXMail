@@ -20,3 +20,10 @@ export function problems(list: Schemas['MailboxList'], overview: Schemas['Overvi
 	}
 	return out;
 }
+
+/** Mail that has been waiting for more than 15 minutes, or a queue that cannot be read. */
+export function queueProblems(queue: Schemas['Queue'], now = Date.now() / 1000): string[] {
+	if (queue.error) return [t('queue.down', { detail: queue.error })];
+	const late = queue.messages.filter((m) => now - m.arrivedAt > 15 * 60).length;
+	return late ? [t('health.queue', { count: late })] : [];
+}

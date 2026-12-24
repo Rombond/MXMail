@@ -132,3 +132,36 @@ func (s *Service) DeleteForward(ctx context.Context, address string) error {
 	}
 	return err
 }
+
+// ConvertForward turns a forward into an alias of the mailbox it goes to, which can then send as it.
+// MXRoute already forwards the mail, so nothing changes there.
+func (s *Service) ConvertForward(ctx context.Context, address string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.forward(ctx, address)
+	if err != nil {
+		return err
+	}
+	if len(f.Destinations) != 1 {
+		return ErrNotConvertible
+	}
+	mailbox := strings.ToLower(f.Destinations[0])
+	m, err := s.Store.Mailbox(ctx, mailbox)
+	if errors.Is(err, store.ErrNotFound) || err == nil && m.Status != store.StatusReady {
+		return ErrNotConvertible
+	}
+	if err != nil {
+		return err
+	}
+	if err := s.free(ctx, address); err != nil {
+		return err
+	}
+	accounts, err := s.MX.Accounts(ctx)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(accounts, func(a mxroute.Account) bool { return a.Email == address }) {
+		return ErrExists
+	}
+	return s.Store.InsertAlias(ctx, address, mailbox)
+}
