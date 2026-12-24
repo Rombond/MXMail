@@ -48,6 +48,8 @@ var (
 	ErrPaused         = &Error{"paused", "Turn the MXRoute sync on first, so that no mail is lost"}
 	ErrInvalidName    = &Error{"invalid_name", "The name must be 1 to 60 characters long"}
 	ErrDestination    = &Error{"invalid_destination", "Enter valid addresses other than the forwarded one, or only :blackhole: or :fail:"}
+	ErrNotConvertible = &Error{"not_convertible", "Only a forward to one ready mailbox of this server can become an alias"}
+	ErrInvalidEntry   = &Error{"invalid_entry", "Enter an address or a pattern such as *@example.com"}
 	ErrFinalSync      = &Error{"final_sync", "The last sync failed, so nothing was deleted at MXRoute"}
 )
 

@@ -73,6 +73,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/filters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List filters */
+        get: operations["list-filters"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/filters/{domain}/catch-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put filters by domain catch all */
+        put: operations["put-filters-by-domain-catch-all"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/filters/{domain}/spam-score": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put filters by domain spam score */
+        put: operations["put-filters-by-domain-spam-score"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/filters/{domain}/{list}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post filters by domain by list */
+        post: operations["post-filters-by-domain-by-list"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/filters/{domain}/{list}/{entry}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete filters by domain by list by entry */
+        delete: operations["delete-filters-by-domain-by-list-by-entry"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/forwards": {
         parameters: {
             query?: never;
@@ -103,6 +188,23 @@ export interface paths {
         post?: never;
         /** Delete forwards by address */
         delete: operations["delete-forwards-by-address"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/forwards/{address}/alias": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post forwards by address alias */
+        post: operations["post-forwards-by-address-alias"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -247,6 +349,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get queue */
+        get: operations["get-queue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/session": {
         parameters: {
             query?: never;
@@ -334,6 +453,12 @@ export interface components {
             /** @description Current password at MXRoute */
             upstreamPassword: string;
         };
+        CatchAll: {
+            /** @description Only with the type address */
+            address?: string;
+            /** @enum {string} */
+            type: "fail" | "blackhole" | "address";
+        };
         ClientSettings: {
             host: string;
             /**
@@ -362,6 +487,14 @@ export interface components {
             /** @description Set when MXRoute did not say what it expects */
             error: string;
             records: components["schemas"]["Record"][];
+        };
+        DomainFilters: {
+            /** @description Missing when MXRoute did not answer */
+            catchAll?: components["schemas"]["CatchAll"];
+            domain: string;
+            error: string;
+            /** @description Missing when MXRoute did not answer */
+            spam?: components["schemas"]["Spam"];
         };
         ErrorDetail: {
             /** @description Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
@@ -449,6 +582,21 @@ export interface components {
             unmanaged: string[];
             upstreamError: string;
         };
+        Message: {
+            /**
+             * Format: int64
+             * @description Unix seconds
+             */
+            arrivedAt: number;
+            /** Format: int64 */
+            bytes: number;
+            id: string;
+            /** @description active, deferred, incoming, hold... */
+            queue: string;
+            recipients: components["schemas"]["Recipient"][];
+            /** @description Empty for a bounce */
+            sender: string;
+        };
         Overview: {
             client: components["schemas"]["ClientSettings"];
             domains: string[];
@@ -472,14 +620,31 @@ export interface components {
             quotaMb?: number;
             sync?: boolean;
         };
+        "Post-filters-by-domain-by-listRequest": {
+            entry: string;
+        };
         "Post-mailboxes-by-address-app-passwordsRequest": {
             name: string;
         };
         "Post-sessionRequest": {
             password: string;
         };
+        "Put-filters-by-domain-spam-scoreRequest": {
+            /** Format: int64 */
+            score: number;
+        };
         "Put-forwards-by-addressRequest": {
             destinations: string[];
+        };
+        Queue: {
+            /** @description Set when Postfix did not answer */
+            error: string;
+            messages: components["schemas"]["Message"][];
+        };
+        Recipient: {
+            address: string;
+            /** @description Why it was not sent yet; empty when not tried */
+            reason: string;
         };
         Record: {
             expected: string[];
@@ -494,6 +659,15 @@ export interface components {
             authenticated: boolean;
             /** @description Signed in by the reverse proxy */
             sso: boolean;
+        };
+        Spam: {
+            allowed: string[];
+            blocked: string[];
+            /**
+             * Format: int64
+             * @description MXRoute deletes mail from this score on
+             */
+            score: number;
         };
         SyncRun: {
             /**
@@ -672,6 +846,157 @@ export interface operations {
             };
         };
     };
+    "list-filters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DomainFilters"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "put-filters-by-domain-catch-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatchAll"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "put-filters-by-domain-spam-score": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Put-filters-by-domain-spam-scoreRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "post-filters-by-domain-by-list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Post-filters-by-domain-by-listRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-filters-by-domain-by-list-by-entry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "post-forwards": {
         parameters: {
             query?: never;
@@ -737,6 +1062,35 @@ export interface operations {
         };
     };
     "delete-forwards-by-address": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                address: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "post-forwards-by-address-alias": {
         parameters: {
             query?: never;
             header?: never;
@@ -1091,6 +1445,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Overview"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Queue"];
                 };
             };
             /** @description Error */

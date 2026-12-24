@@ -16,6 +16,8 @@ services:
       PUBLIC_HOST: ${PUBLIC_HOST:-localhost}
       PUBLIC_IMAP_PORT: ${PUBLIC_IMAP_PORT:-1993}
       PUBLIC_SMTP_PORT: ${PUBLIC_SMTP_PORT:-1587}
+      # Turns on /metrics when set
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
       # Public resolver used by the DNS page
       DNS_SERVER: ${DNS_SERVER:-1.1.1.1:53}
     volumes:

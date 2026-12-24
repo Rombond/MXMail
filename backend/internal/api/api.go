@@ -19,6 +19,7 @@ import (
 	"github.com/Rombond/MXMail/backend/internal/imap"
 	"github.com/Rombond/MXMail/backend/internal/mailboxes"
 	"github.com/Rombond/MXMail/backend/internal/mxroute"
+	"github.com/Rombond/MXMail/backend/internal/postfix"
 	"github.com/Rombond/MXMail/backend/internal/store"
 	"github.com/Rombond/MXMail/backend/internal/syncer"
 )
@@ -33,6 +34,7 @@ type Deps struct {
 	// Usage reads what a local mailbox holds.
 	Client ClientSettings
 	DNS    dnscheck.Resolver
+	Queue  func(ctx context.Context) ([]postfix.Message, error)
 	Usage  func(ctx context.Context, address string) (imap.Usage, error)
 }
 
@@ -121,7 +123,7 @@ func fail(err error) error {
 	case err == nil:
 		return nil
 	case errors.As(err, &e):
-		if e == mailboxes.ErrInvalidAddress || e == mailboxes.ErrInvalidName || e == mailboxes.ErrDestination || e == mailboxes.ErrWeakPassword {
+		if e == mailboxes.ErrInvalidAddress || e == mailboxes.ErrInvalidName || e == mailboxes.ErrDestination || e == mailboxes.ErrInvalidEntry || e == mailboxes.ErrWeakPassword {
 			return coded(http.StatusUnprocessableEntity, e.Code, e.Message)
 		}
 		return coded(http.StatusConflict, e.Code, e.Message)
@@ -150,6 +152,8 @@ func Register(r chi.Router, d Deps) huma.API {
 		registerAppPasswords(api, d)
 		registerAliases(api, d)
 		registerForwards(api, d)
+		registerFilters(api, d)
+		registerQueue(api, d)
 		registerSync(api, d)
 	})
 	return api
@@ -395,6 +399,9 @@ func registerForwards(api huma.API, d Deps) {
 	})
 	huma.Delete(api, "/forwards/{address}", func(ctx context.Context, in *AddressPath) (*struct{}, error) {
 		return nil, fail(d.Boxes.DeleteForward(ctx, in.Address))
+	})
+	huma.Post(api, "/forwards/{address}/alias", func(ctx context.Context, in *AddressPath) (*struct{}, error) {
+		return nil, fail(d.Boxes.ConvertForward(ctx, in.Address))
 	})
 }
 
