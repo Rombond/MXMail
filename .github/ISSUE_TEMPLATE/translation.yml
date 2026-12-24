@@ -1,0 +1,20 @@
+name: Translation
+description: Report a wrong text, or say that you are translating a language
+labels: [translation]
+body:
+  - type: markdown
+    attributes:
+      value: "You can also change the text yourself, on GitHub: see [Translating MXMail](https://github.com/Rombond/MXMail/blob/develop/docs/translating.md)."
+  - type: input
+    id: language
+    attributes:
+      label: Language
+    validations:
+      required: true
+  - type: textarea
+    id: text
+    attributes:
+      label: What is wrong, or what you plan to translate
+      description: For a wrong text, give the text shown and the one you suggest.
+    validations:
+      required: true

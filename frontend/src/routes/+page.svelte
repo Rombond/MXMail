@@ -19,7 +19,10 @@
 	const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 	type Data = { list: Schemas['MailboxList']; overview: Schemas['Overview']; days: Schemas['Day'][]; runs: Schemas['SyncRun'][]; queue: Schemas['Queue'] };
 	let data = $state.raw<Data>();
-	let dnsIssues = $state.raw<string[]>([]);
+	let dns = $state.raw<Schemas['DomainDNS'][]>([]);
+	const dnsIssues = $derived(
+		dns.flatMap((d) => d.records.filter((r) => r.status === 'missing' || r.status === 'wrong').map((r) => t('health.dns', { kind: r.kind.toUpperCase(), domain: d.domain }))),
+	);
 
 	async function load() {
 		const [list, overview, days, runs, queue] = await Promise.all([
@@ -36,7 +39,7 @@
 		load().catch((e) => toast.error(errorText(e)));
 		// once per visit: DNS records rarely change
 		unwrap(api.GET('/dns'))
-			.then((all) => (dnsIssues = all.flatMap((d) => d.records.filter((r) => r.status === 'missing' || r.status === 'wrong').map((r) => t('health.dns', { kind: r.kind.toUpperCase(), domain: d.domain })))))
+			.then((all) => (dns = all))
 			.catch(() => {});
 		const timer = setInterval(() => document.visibilityState === 'visible' && load().catch(() => {}), 30_000);
 		return () => clearInterval(timer);

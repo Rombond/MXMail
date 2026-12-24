@@ -4,14 +4,15 @@
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
 	import MailIcon from '@lucide/svelte/icons/mail';
-	import SettingsIcon from '@lucide/svelte/icons/settings-2';
+	import ThemeIcon from '@lucide/svelte/icons/sun-moon';
 	import LogOutIcon from '@lucide/svelte/icons/log-out';
+	import LanguageMenu from '$lib/components/language-menu.svelte';
 	import Login from '$lib/components/login.svelte';
 	import Toaster from '$lib/components/ui/toaster/toaster.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import * as Menu from '$lib/components/ui/dropdown-menu';
 	import { errorText } from '$lib/api/client';
-	import { i18n, LOCALES, t, type Locale } from '$lib/i18n/index.svelte';
+	import { t } from '$lib/i18n/index.svelte';
 	import { session } from '$lib/session.svelte';
 	import { theme } from '$lib/theme.svelte';
 	import { toast } from '$lib/toast.svelte';
@@ -28,7 +29,6 @@
 	] as const;
 
 	onMount(() => {
-		i18n.init();
 		theme.init();
 		session.load().catch((e) => toast.error(errorText(e)));
 	});
@@ -53,10 +53,11 @@
 					</a>
 				{/each}
 			</nav>
+			<LanguageMenu />
 			<Menu.Root>
 				<Menu.Trigger>
 					{#snippet child({ props })}
-						<Button {...props} variant="ghost" size="icon" aria-label={t('nav.settings')}><SettingsIcon /></Button>
+						<Button {...props} variant="ghost" size="icon" title={t('nav.theme')} aria-label={t('nav.theme')}><ThemeIcon /></Button>
 					{/snippet}
 				</Menu.Trigger>
 				<Menu.Content align="end" class="w-40">
@@ -64,10 +65,6 @@
 						<Menu.RadioItem value="light">{t('theme.light')}</Menu.RadioItem>
 						<Menu.RadioItem value="dark">{t('theme.dark')}</Menu.RadioItem>
 						<Menu.RadioItem value="system">{t('theme.system')}</Menu.RadioItem>
-					</Menu.RadioGroup>
-					<Menu.Separator />
-					<Menu.RadioGroup value={i18n.locale} onValueChange={(v) => i18n.set(v as Locale)}>
-						{#each LOCALES as l (l.code)}<Menu.RadioItem value={l.code}>{l.name}</Menu.RadioItem>{/each}
 					</Menu.RadioGroup>
 				</Menu.Content>
 			</Menu.Root>

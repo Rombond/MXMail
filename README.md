@@ -115,6 +115,7 @@ To update: `docker compose pull && docker compose up -d`.
 - [Single sign-on for the admin](docs/single-sign-on.md)
 - [Automatic setup of mail apps](docs/autoconfig.md)
 - [Prometheus metrics](docs/metrics.md)
+- [Translating MXMail](docs/translating.md): available in English and French, new languages welcome
 - [Development, branches and releases](docs/development.md)
 
 ## Good to know
