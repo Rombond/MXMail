@@ -12,9 +12,10 @@ import (
 
 type fakeMX struct {
 	boxes map[string]string // address -> password
-	fwd   map[string]string
-	fail  error // returned by CreateAccount
-	late  bool  // CreateAccount creates the mailbox, then fails
+	fwd   map[string][]string
+	deny  string // destination refused by CreateForwarder
+	fail  error  // returned by CreateAccount
+	late  bool   // CreateAccount creates the mailbox, then fails
 }
 
 func (f *fakeMX) Accounts(context.Context) (out []mxroute.Account, _ error) {
@@ -38,15 +39,28 @@ func (f *fakeMX) DeleteAccount(_ context.Context, a string) error {
 	delete(f.boxes, a)
 	return nil
 }
-func (f *fakeMX) Forwarders(context.Context) ([]mxroute.Forwarder, error) { return nil, nil }
-func (f *fakeMX) CreateForwarder(_ context.Context, a, d string) error    { f.fwd[a] = d; return nil }
-func (f *fakeMX) DeleteForwarder(_ context.Context, a string) error       { delete(f.fwd, a); return nil }
+func (f *fakeMX) Forwarders(context.Context) (out []mxroute.Forwarder, _ error) {
+	for a, d := range f.fwd {
+		out = append(out, mxroute.Forwarder{Email: a, Destinations: d})
+	}
+	return out, nil
+}
+func (f *fakeMX) CreateForwarder(_ context.Context, a string, d []string) error {
+	if d[0] == f.deny {
+		return errDenied
+	}
+	f.fwd[a] = d
+	return nil
+}
+func (f *fakeMX) DeleteForwarder(_ context.Context, a string) error { delete(f.fwd, a); return nil }
 func (f *fakeMX) CheckLogin(_ context.Context, a, p string) error {
 	if got, ok := f.boxes[a]; !ok || got != p {
 		return mxroute.ErrLogin
 	}
 	return nil
 }
+
+var errDenied = errors.New("denied")
 
 const addr, pw = "bob@example.com", "correct horse"
 
@@ -56,7 +70,7 @@ func setup(t *testing.T) (*Service, *fakeMX, context.Context) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	mx := &fakeMX{boxes: map[string]string{}, fwd: map[string]string{}}
+	mx := &fakeMX{boxes: map[string]string{}, fwd: map[string][]string{}}
 	return &Service{Store: st, MX: mx, Domains: []string{"example.com"}, Sync: func(context.Context, string) error { return nil }}, mx, t.Context()
 }
 

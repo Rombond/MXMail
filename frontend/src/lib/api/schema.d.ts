@@ -73,6 +73,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/forwards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post forwards */
+        post: operations["post-forwards"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/forwards/{address}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put forwards by address */
+        put: operations["put-forwards-by-address"];
+        post?: never;
+        /** Delete forwards by address */
+        delete: operations["delete-forwards-by-address"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/mailbox-imports": {
         parameters: {
             query?: never;
@@ -275,8 +310,8 @@ export interface components {
         };
         AliasList: {
             aliases: components["schemas"]["Alias"][];
-            /** @description Forwarders that exist only at MXRoute */
-            unmanaged: string[];
+            /** @description Forwarders at MXRoute that are not aliases */
+            forwards: components["schemas"]["Forward"][];
             upstreamError: string;
         };
         AppPassword: {
@@ -369,6 +404,10 @@ export interface components {
              */
             type: string;
         };
+        Forward: {
+            address: string;
+            destinations: string[];
+        };
         Mailbox: {
             active: boolean;
             address: string;
@@ -438,6 +477,9 @@ export interface components {
         };
         "Post-sessionRequest": {
             password: string;
+        };
+        "Put-forwards-by-addressRequest": {
+            destinations: string[];
         };
         Record: {
             expected: string[];
@@ -618,6 +660,99 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DomainDNS"][];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "post-forwards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Forward"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "put-forwards-by-address": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                address: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Put-forwards-by-addressRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-forwards-by-address": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                address: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

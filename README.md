@@ -121,6 +121,8 @@ MXMail keeps connections open to MXRoute (IMAP IDLE) for the inbox and the spam 
 
 App passwords are extra passwords for one mailbox, one per app or device. Each can be deleted on its own.
 
+Forwards (mail sent on to other addresses) stay at MXRoute, which does the forwarding. The Aliases page lists, creates, edits and deletes them, including those made in the MXRoute panel.
+
 ## Known limits
 
 - MXRoute mailbox passwords are stored in clear in the SQLite database, because Postfix and imapsync need them.

@@ -4,6 +4,7 @@
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import TrashIcon from '@lucide/svelte/icons/trash-2';
 	import AddressField from '$lib/components/address-field.svelte';
+	import Forwards from '$lib/components/forwards.svelte';
 	import FormDialog from '$lib/components/form-dialog.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import SimpleSelect from '$lib/components/ui/simple-select.svelte';
@@ -85,9 +86,7 @@
 			{/each}
 		</ul>
 	{/if}
-	{#if list.unmanaged.length}
-		<p class="mt-4 text-sm break-words text-muted-foreground">{t('alias.unmanaged', { list: list.unmanaged.join(', ') })}</p>
-	{/if}
+	<Forwards forwards={list.forwards} {domains} available={!list.upstreamError} reload={load} />
 {/if}
 
 {#if creating}

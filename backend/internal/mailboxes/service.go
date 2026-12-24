@@ -27,7 +27,7 @@ type Upstream interface {
 	SetQuota(ctx context.Context, address string, quotaMB int) error
 	DeleteAccount(ctx context.Context, address string) error
 	Forwarders(ctx context.Context) ([]mxroute.Forwarder, error)
-	CreateForwarder(ctx context.Context, address, destination string) error
+	CreateForwarder(ctx context.Context, address string, destinations []string) error
 	DeleteForwarder(ctx context.Context, address string) error
 	CheckLogin(ctx context.Context, address, password string) error
 }
@@ -47,6 +47,7 @@ var (
 	ErrNotReady       = &Error{"not_ready", "The mailbox must be enabled and ready"}
 	ErrPaused         = &Error{"paused", "Turn the MXRoute sync on first, so that no mail is lost"}
 	ErrInvalidName    = &Error{"invalid_name", "The name must be 1 to 60 characters long"}
+	ErrDestination    = &Error{"invalid_destination", "Enter valid addresses other than the forwarded one, or only :blackhole: or :fail:"}
 	ErrFinalSync      = &Error{"final_sync", "The last sync failed, so nothing was deleted at MXRoute"}
 )
 
@@ -55,6 +56,8 @@ var errHash = errors.New("unsupported password hash, expected {BLF-CRYPT}")
 var bcryptHash = regexp.MustCompile(`^\{BLF-CRYPT\}\$2[aby]\$\d\d\$[./A-Za-z0-9]{53}$`)
 
 var localPart = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+
+var destination = regexp.MustCompile(`^[^\s@,;:|"<>/\\]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$`)
 
 type Service struct {
 	Store   *store.Store
@@ -348,7 +351,7 @@ func (s *Service) CreateAlias(ctx context.Context, address, mailbox string) erro
 		return ErrExists
 	}
 	ctx = context.WithoutCancel(ctx)
-	if err := s.MX.CreateForwarder(ctx, address, mailbox); errors.Is(err, mxroute.ErrConflict) {
+	if err := s.MX.CreateForwarder(ctx, address, []string{mailbox}); errors.Is(err, mxroute.ErrConflict) {
 		return ErrExists
 	} else if err != nil {
 		return err

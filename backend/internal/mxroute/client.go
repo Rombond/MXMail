@@ -177,12 +177,12 @@ func (c *Client) Forwarders(ctx context.Context) ([]Forwarder, error) {
 	return all, nil
 }
 
-func (c *Client) CreateForwarder(ctx context.Context, address, destination string) error {
+func (c *Client) CreateForwarder(ctx context.Context, address string, destinations []string) error {
 	base, local, err := c.path(address, "forwarders")
 	if err != nil {
 		return err
 	}
-	return c.do(ctx, http.MethodPost, base, map[string]any{"alias": local, "destinations": []string{destination}}, nil)
+	return c.do(ctx, http.MethodPost, base, map[string]any{"alias": local, "destinations": destinations}, nil)
 }
 
 func (c *Client) DeleteForwarder(ctx context.Context, address string) error {
