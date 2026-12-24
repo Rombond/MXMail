@@ -64,10 +64,15 @@ type Alias struct {
 	Mailbox string `json:"mailbox"`
 }
 
+type Forward struct {
+	Address      string   `json:"address"`
+	Destinations []string `json:"destinations"`
+}
+
 type AliasList struct {
-	Aliases       []Alias  `json:"aliases"`
-	Unmanaged     []string `json:"unmanaged" doc:"Forwarders that exist only at MXRoute"`
-	UpstreamError string   `json:"upstreamError"`
+	Aliases       []Alias   `json:"aliases"`
+	Forwards      []Forward `json:"forwards" doc:"Forwarders at MXRoute that are not aliases"`
+	UpstreamError string    `json:"upstreamError"`
 }
 
 // ClientSettings is what a mail app needs to connect.
@@ -116,7 +121,7 @@ func fail(err error) error {
 	case err == nil:
 		return nil
 	case errors.As(err, &e):
-		if e == mailboxes.ErrInvalidAddress || e == mailboxes.ErrInvalidName || e == mailboxes.ErrWeakPassword {
+		if e == mailboxes.ErrInvalidAddress || e == mailboxes.ErrInvalidName || e == mailboxes.ErrDestination || e == mailboxes.ErrWeakPassword {
 			return coded(http.StatusUnprocessableEntity, e.Code, e.Message)
 		}
 		return coded(http.StatusConflict, e.Code, e.Message)
@@ -144,6 +149,7 @@ func Register(r chi.Router, d Deps) huma.API {
 		registerMailboxes(api, d)
 		registerAppPasswords(api, d)
 		registerAliases(api, d)
+		registerForwards(api, d)
 		registerSync(api, d)
 	})
 	return api
@@ -354,20 +360,16 @@ func registerAliases(api huma.API, d Deps) {
 		if err != nil {
 			return nil, fail(err)
 		}
-		out := AliasList{Aliases: []Alias{}, Unmanaged: []string{}}
-		known := map[string]bool{}
+		out := AliasList{Aliases: []Alias{}, Forwards: []Forward{}}
 		for _, a := range local {
-			known[a.Address] = true
 			out.Aliases = append(out.Aliases, Alias{a.Address, a.Mailbox})
 		}
-		fwd, err := d.MX.Forwarders(ctx)
+		fwd, err := d.Boxes.Forwards(ctx)
 		if err != nil {
 			out.UpstreamError = err.Error()
 		}
 		for _, f := range fwd {
-			if !known[f.Email] {
-				out.Unmanaged = append(out.Unmanaged, f.Email)
-			}
+			out.Forwards = append(out.Forwards, Forward{f.Email, append([]string{}, f.Destinations...)})
 		}
 		return &body[AliasList]{out}, nil
 	})
@@ -376,6 +378,23 @@ func registerAliases(api huma.API, d Deps) {
 	})
 	huma.Delete(api, "/aliases/{address}", func(ctx context.Context, in *AddressPath) (*struct{}, error) {
 		return nil, fail(d.Boxes.DeleteAlias(ctx, in.Address))
+	})
+}
+
+func registerForwards(api huma.API, d Deps) {
+	huma.Post(api, "/forwards", func(ctx context.Context, in *body[Forward]) (*struct{}, error) {
+		return nil, fail(d.Boxes.CreateForward(ctx, in.Body.Address, in.Body.Destinations))
+	})
+	huma.Put(api, "/forwards/{address}", func(ctx context.Context, in *struct {
+		AddressPath
+		Body struct {
+			Destinations []string `json:"destinations"`
+		}
+	}) (*struct{}, error) {
+		return nil, fail(d.Boxes.UpdateForward(ctx, in.Address, in.Body.Destinations))
+	})
+	huma.Delete(api, "/forwards/{address}", func(ctx context.Context, in *AddressPath) (*struct{}, error) {
+		return nil, fail(d.Boxes.DeleteForward(ctx, in.Address))
 	})
 }
 
