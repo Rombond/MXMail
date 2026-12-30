@@ -19,6 +19,10 @@ End-to-end tests use real MXRoute mailboxes. They need `TEST_ADDRESS` in `.env`,
     python3 scripts/test_migration.py     # instant sync, app passwords, pause, Mailcow import and copy
     python3 scripts/test_interrupt.py     # kills a sync midway, checks nothing is lost
 
+This one needs only Docker and Go, no MXRoute account:
+
+    python3 scripts/test_locked.py        # sends mail while the database is being written
+
 ## Branches and releases
 
 Work goes to `develop` through pull requests; `master` holds the releases. CI runs on every pull request.

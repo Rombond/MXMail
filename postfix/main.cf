@@ -15,7 +15,11 @@ smtp_tls_CAfile = /etc/ssl/certs/ca-certificates.crt
 smtp_sasl_auth_enable = yes
 smtp_sasl_security_options = noanonymous
 smtp_sender_dependent_authentication = yes
-smtp_sasl_password_maps = sqlite:/etc/postfix/relay_password.cf
+# proxy: Postfix never waits for a locked SQLite file, the process that reads it dies. Behind proxymap, mail
+# in progress survives: the lookup is tried again a second later. That needs a quick restart of proxymap, not
+# the default 60 s pause after a crash.
+service_throttle_time = 1s
+smtp_sasl_password_maps = proxy:sqlite:/etc/postfix/relay_password.cf
 
 smtpd_tls_cert_file = /tls/cert.pem
 smtpd_tls_key_file = /tls/key.pem
@@ -24,4 +28,4 @@ smtpd_client_auth_rate_limit = 10
 smtpd_client_connection_rate_limit = 60
 smtpd_sasl_type = dovecot
 smtpd_sasl_path = inet:dovecot:12345
-smtpd_sender_login_maps = sqlite:/etc/postfix/sender_login.cf
+smtpd_sender_login_maps = proxy:sqlite:/etc/postfix/sender_login.cf

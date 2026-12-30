@@ -1,5 +1,10 @@
-// Package store is the only code that touches the SQLite database. Dovecot and Postfix read
-// the same file, so the journal stays in DELETE mode (WAL needs write access for readers).
+// Package store is the only code that writes to the SQLite databases.
+//
+// mail.db holds the accounts. Dovecot and Postfix read it too, so the journal stays in DELETE mode (WAL needs
+// write access for readers). A write shuts readers out: Postfix does not wait at all, Dovecot one second. So
+// only changes made in the admin go there.
+//
+// activity.db, next to it, holds what changes all the time and only MXMail reads: syncs and sessions.
 package store
 
 import (
@@ -10,12 +15,13 @@ import (
 	"fmt"
 	"io/fs"
 	"net/url"
+	"path/filepath"
 	"time"
 
 	_ "modernc.org/sqlite"
 )
 
-//go:embed migrations/*.sql
+//go:embed migrations/*.sql activity/*.sql
 var migrations embed.FS
 
 var ErrNotFound = errors.New("not found")
@@ -56,62 +62,134 @@ type SyncRun struct {
 	Error     string `json:"error"`
 }
 
-type Store struct{ db *sql.DB }
+type Store struct{ db, activity *sql.DB }
 
+// Open opens mail.db at path, and activity.db in the same folder.
 func Open(path string) (*Store, error) {
+	db, err := openDB(path)
+	if err != nil {
+		return nil, err
+	}
+	activity, err := openDB(filepath.Join(filepath.Dir(path), "activity.db"))
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	s := &Store{db, activity}
+	if err = migrate(db, "migrations", nil); err == nil {
+		err = migrate(activity, "activity", s.importActivity)
+	}
+	if err != nil {
+		s.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+func openDB(path string) (*sql.DB, error) {
 	q := url.Values{"_pragma": {"busy_timeout(5000)", "journal_mode(DELETE)", "foreign_keys(1)"}, "_txlock": {"immediate"}}
 	db, err := sql.Open("sqlite", "file:"+path+"?"+q.Encode())
 	if err != nil {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	s := &Store{db}
-	if err := s.migrate(); err != nil {
-		db.Close()
-		return nil, err
-	}
-	return s, nil
+	return db, nil
 }
 
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error { return errors.Join(s.activity.Close(), s.db.Close()) }
 
-func (s *Store) migrate() error {
-	var version int
-	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
-		return err
-	}
-	files, err := fs.Glob(migrations, "migrations/*.sql")
+// migrate runs the files of dir that db has not seen yet. first, if set, fills a new database in the same
+// transaction as its first file.
+func migrate(db *sql.DB, dir string, first func(*sql.Tx) error) error {
+	files, err := fs.Glob(migrations, dir+"/*.sql")
 	if err != nil {
 		return err
 	}
-	for i := version; i < len(files); i++ {
-		raw, err := migrations.ReadFile(files[i])
-		if err != nil {
+	for i, file := range files {
+		if err := migrateOne(db, i, file, first); err != nil {
+			return fmt.Errorf("%s: %w", file, err)
+		}
+	}
+	return nil
+}
+
+func migrateOne(db *sql.DB, i int, file string, first func(*sql.Tx) error) error {
+	var version int
+	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version > i {
+		return err
+	}
+	raw, err := migrations.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// Again under the lock: the health check opens the databases too.
+	if err := tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version > i {
+		return err
+	}
+	if _, err := tx.Exec(string(raw)); err != nil {
+		return err
+	}
+	if i == 0 && first != nil {
+		if err := first(tx); err != nil {
 			return err
 		}
-		tx, err := s.db.Begin()
-		if err != nil {
-			return err
-		}
-		if _, err = tx.Exec(string(raw)); err == nil {
-			_, err = tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", i+1))
-		}
-		if err != nil {
-			tx.Rollback()
-			return fmt.Errorf("%s: %w", files[i], err)
-		}
-		if err := tx.Commit(); err != nil {
+	}
+	if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", i+1)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// importActivity copies what versions up to 0.3.0 kept in mail.db. The old rows stay there, unused, so going
+// back to such a version still works.
+func (s *Store) importActivity(tx *sql.Tx) error {
+	for _, t := range []struct{ from, to string }{
+		{"SELECT address, last_sync_at, last_sync_error FROM mailbox WHERE last_sync_at > 0", "INSERT INTO sync_state VALUES(?,?,?)"},
+		{"SELECT id, mailbox, started_at, duration, moved, error FROM sync_run", "INSERT INTO sync_run VALUES(?,?,?,?,?,?)"},
+		{"SELECT token_hash, expires_at FROM session", "INSERT INTO session VALUES(?,?)"},
+	} {
+		if err := copyRows(s.db, tx, t.from, t.to); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-const mailboxCols = "address, password_hash, upstream_password, quota_mb, active, status, error, created_at, last_sync_at, last_sync_error, sync"
+func copyRows(from *sql.DB, to *sql.Tx, query, insert string) error {
+	rows, err := from.Query(query)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	cols, err := rows.Columns()
+	if err != nil {
+		return err
+	}
+	vals, ptrs := make([]any, len(cols)), make([]any, len(cols))
+	for i := range vals {
+		ptrs[i] = &vals[i]
+	}
+	for rows.Next() {
+		if err := rows.Scan(ptrs...); err != nil {
+			return err
+		}
+		if _, err := to.Exec(insert, vals...); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
+const mailboxCols = "address, password_hash, upstream_password, quota_mb, active, status, error, created_at, sync"
 
 func scanMailbox(row interface{ Scan(...any) error }) (Mailbox, error) {
 	var m Mailbox
-	err := row.Scan(&m.Address, &m.PasswordHash, &m.UpstreamPassword, &m.QuotaMB, &m.Active, &m.Status, &m.Error, &m.CreatedAt, &m.LastSyncAt, &m.LastSyncError, &m.Sync)
+	err := row.Scan(&m.Address, &m.PasswordHash, &m.UpstreamPassword, &m.QuotaMB, &m.Active, &m.Status, &m.Error, &m.CreatedAt, &m.Sync)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}
@@ -119,6 +197,31 @@ func scanMailbox(row interface{ Scan(...any) error }) (Mailbox, error) {
 }
 
 func (s *Store) Mailboxes(ctx context.Context) ([]Mailbox, error) {
+	out, err := s.accounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.activity.QueryContext(ctx, "SELECT mailbox, last_at, last_error FROM sync_state")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	last := map[string]Mailbox{}
+	for rows.Next() {
+		var m Mailbox
+		if err := rows.Scan(&m.Address, &m.LastSyncAt, &m.LastSyncError); err != nil {
+			return nil, err
+		}
+		last[m.Address] = m
+	}
+	for i := range out {
+		l := last[out[i].Address]
+		out[i].LastSyncAt, out[i].LastSyncError = l.LastSyncAt, l.LastSyncError
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) accounts(ctx context.Context) ([]Mailbox, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT "+mailboxCols+" FROM mailbox ORDER BY address")
 	if err != nil {
 		return nil, err
@@ -136,12 +239,25 @@ func (s *Store) Mailboxes(ctx context.Context) ([]Mailbox, error) {
 }
 
 func (s *Store) Mailbox(ctx context.Context, address string) (Mailbox, error) {
-	return scanMailbox(s.db.QueryRowContext(ctx, "SELECT "+mailboxCols+" FROM mailbox WHERE address = ?", address))
+	m, err := scanMailbox(s.db.QueryRowContext(ctx, "SELECT "+mailboxCols+" FROM mailbox WHERE address = ?", address))
+	if err != nil {
+		return m, err
+	}
+	err = s.activity.QueryRowContext(ctx, "SELECT last_at, last_error FROM sync_state WHERE mailbox = ?", address).Scan(&m.LastSyncAt, &m.LastSyncError)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return m, err
 }
 
 func (s *Store) InsertMailbox(ctx context.Context, m Mailbox) error {
 	_, err := s.db.ExecContext(ctx, "INSERT INTO mailbox(address, password_hash, upstream_password, quota_mb, active, status, sync, created_at) VALUES(?,?,?,?,?,?,?,?)",
 		m.Address, m.PasswordHash, m.UpstreamPassword, m.QuotaMB, m.Active, m.Status, m.Sync, time.Now().Unix())
+	if err != nil {
+		return err
+	}
+	// A deleted mailbox may have had the same address.
+	_, err = s.activity.ExecContext(ctx, "DELETE FROM sync_state WHERE mailbox = ?", m.Address)
 	return err
 }
 
@@ -227,20 +343,29 @@ func (s *Store) DeleteAlias(ctx context.Context, address string) error {
 	return s.exec1(ctx, "DELETE FROM alias WHERE address = ?", address)
 }
 
-// RecordSync updates the mailbox and, when keep is set, adds a line to the history.
+// RecordSync notes the last sync of the mailbox and, when keep is set, adds a line to the history.
 func (s *Store) RecordSync(ctx context.Context, r SyncRun, keep bool) error {
-	if _, err := s.db.ExecContext(ctx, "UPDATE mailbox SET last_sync_at = ?, last_sync_error = ? WHERE address = ?", r.StartedAt+r.Duration, r.Error, r.Mailbox); err != nil || !keep {
+	tx, err := s.activity.BeginTx(ctx, nil)
+	if err != nil {
 		return err
 	}
-	if _, err := s.db.ExecContext(ctx, "INSERT INTO sync_run(mailbox, started_at, duration, moved, error) VALUES(?,?,?,?,?)", r.Mailbox, r.StartedAt, r.Duration, r.Moved, r.Error); err != nil {
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, "INSERT INTO sync_state VALUES(?,?,?) ON CONFLICT(mailbox) DO UPDATE SET last_at = excluded.last_at, last_error = excluded.last_error", r.Mailbox, r.StartedAt+r.Duration, r.Error); err != nil {
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, "DELETE FROM sync_run WHERE started_at < ?", time.Now().Add(-runsKept).Unix())
-	return err
+	if keep {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO sync_run(mailbox, started_at, duration, moved, error) VALUES(?,?,?,?,?)", r.Mailbox, r.StartedAt, r.Duration, r.Moved, r.Error); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM sync_run WHERE started_at < ?", time.Now().Add(-runsKept).Unix()); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (s *Store) SyncRuns(ctx context.Context, limit int) ([]SyncRun, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id, mailbox, started_at, duration, moved, error FROM sync_run ORDER BY id DESC LIMIT ?", limit)
+	rows, err := s.activity.QueryContext(ctx, "SELECT id, mailbox, started_at, duration, moved, error FROM sync_run ORDER BY id DESC LIMIT ?", limit)
 	if err != nil {
 		return nil, err
 	}
@@ -258,7 +383,7 @@ func (s *Store) SyncRuns(ctx context.Context, limit int) ([]SyncRun, error) {
 
 // Moved lists when messages were moved since a date, as unix time and count.
 func (s *Store) Moved(ctx context.Context, since time.Time) (out [][2]int64, _ error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT started_at, moved FROM sync_run WHERE started_at >= ? AND moved > 0", since.Unix())
+	rows, err := s.activity.QueryContext(ctx, "SELECT started_at, moved FROM sync_run WHERE started_at >= ? AND moved > 0", since.Unix())
 	if err != nil {
 		return nil, err
 	}
@@ -274,20 +399,20 @@ func (s *Store) Moved(ctx context.Context, since time.Time) (out [][2]int64, _ e
 }
 
 func (s *Store) AddSession(ctx context.Context, hash string, expires time.Time) error {
-	if _, err := s.db.ExecContext(ctx, "DELETE FROM session WHERE expires_at < ?", time.Now().Unix()); err != nil {
+	if _, err := s.activity.ExecContext(ctx, "DELETE FROM session WHERE expires_at < ?", time.Now().Unix()); err != nil {
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, "INSERT INTO session VALUES(?,?)", hash, expires.Unix())
+	_, err := s.activity.ExecContext(ctx, "INSERT INTO session VALUES(?,?)", hash, expires.Unix())
 	return err
 }
 
 func (s *Store) HasSession(ctx context.Context, hash string) bool {
 	var n int
-	err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM session WHERE token_hash = ? AND expires_at > ?", hash, time.Now().Unix()).Scan(&n)
+	err := s.activity.QueryRowContext(ctx, "SELECT COUNT(*) FROM session WHERE token_hash = ? AND expires_at > ?", hash, time.Now().Unix()).Scan(&n)
 	return err == nil && n > 0
 }
 
 func (s *Store) DeleteSession(ctx context.Context, hash string) error {
-	_, err := s.db.ExecContext(ctx, "DELETE FROM session WHERE token_hash = ?", hash)
+	_, err := s.activity.ExecContext(ctx, "DELETE FROM session WHERE token_hash = ?", hash)
 	return err
 }
